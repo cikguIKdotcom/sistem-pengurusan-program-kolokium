@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prototaip · Kolokium XXXXX (SSTP JPN Perak)</title>
+
+  <!-- Google Fonts: Plus Jakarta Sans (Tajuk), Inter (Badan), JetBrains Mono (Kod/Skor/Jam) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN untuk prototaip pantas -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            perak: {
+              black: '#111318',
+              charcoal: '#1E222B',
+              gold: '#FACC15',
+              goldMid: '#EAB308',
+              goldDeep: '#A16207',
+              ivory: '#F8F7F4'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- html2pdf.js untuk Muat Turun PDF Rasmi A4 (Skrip MC) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
+
+  <!-- Sistem Tema Warisan Bunga Kalumpang & Bendera Negeri Perak -->
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="kalumpang-pattern-light min-h-screen flex flex-col">
+
+  <!-- JALUR RASMI 3 WARNA BENDERA NEGERI PERAK (PUTIH · KUNING · HITAM) -->
+  <div class="perak-tristripe sticky top-0 z-50"></div>
+
+  <!-- BAR SIMULASI PROTOTYPER / PENUKAR SSO (KHAS UNTUK UJIAN PROTOTIP) -->
+  <div class="bg-[#181B22] text-slate-200 border-b border-white/10 text-xs">
+    <div class="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="perak-flag-mini" title="Bendera Negeri Perak: Putih · Kuning · Hitam">
+          <span></span><span></span><span></span>
+        </span>
+        <span class="font-semibold text-amber-300 uppercase tracking-wider text-[11px]">Mod Prototaip Interaktif</span>
+        <span class="hidden lg:inline text-slate-400">· Tukar peranan SSO untuk melihat paparan khusus setiap peranan (tiada menu serabut).</span>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <label for="sso-role-switcher" class="text-slate-400 font-medium">Akaun SSO Aktif:</label>
+        <select id="sso-role-switcher" onchange="switchSsoProfile(this.value)" class="bg-[#111318] text-amber-300 border border-amber-400/40 rounded-md px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer">
+          <!-- Diisi oleh app.js -->
+        </select>
+        <button onclick="openEditionConfigModal()" class="px-2.5 py-1 rounded-md bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-semibold transition flex items-center gap-1">
+          <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+          <span>Ubah Identiti Edisi</span>
+        </button>
+        <button onclick="openSsoModal()" class="px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white font-medium transition flex items-center gap-1">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5 text-amber-300"></i>
+          <span>Simulasi Google SSO</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HEADER & NAVIGASI UTAMA PORTAL (SIMULASI GOOGLE SITES + GAS ROUTER) -->
+  <header class="kalumpang-pattern-dark text-white sticky top-[5px] z-40 shadow-lg border-b border-amber-400/20">
+    <div class="max-w-7xl mx-auto px-4">
+      <!-- Baris Atas: Logo, Tajuk & Pintasan LED -->
+      <div class="py-3.5 flex items-center justify-between gap-4 border-b border-white/10">
+        <button onclick="navigate('utama')" class="flex items-center gap-3 text-left group">
+          <div id="header-kalumpang-logo" class="w-11 h-11 rounded-xl bg-white/5 border border-amber-400/35 flex items-center justify-center shadow-inner group-hover:border-amber-300 transition"></div>
+          <div id="header-brand-text">
+            <!-- Diisi secara dinamik oleh renderChrome() daripada Config Edisi -->
+          </div>
+        </button>
+
+        <div class="flex items-center gap-2.5">
+          <!-- Balloon Notifikasi Tindakan (Ketua Juri, Ketua Urusetia & Super Admin sahaja) -->
+          <button id="header-action-balloon" onclick="openRoleActionDashboard()" class="hidden relative px-3 py-2 rounded-lg bg-red-600/25 hover:bg-red-600/40 border border-red-400/70 text-white font-bold text-xs transition flex items-center gap-2">
+            <!-- Diisi secara dinamik oleh renderChrome() -->
+          </button>
+
+          <!-- Butang Skrin Penuh LED Dewan Besar (hanya dipaparkan untuk Super Admin sahaja) -->
+          <button id="header-led-btn" onclick="openLedMode()" class="hidden px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] font-bold text-xs sm:text-sm shadow-md shadow-amber-500/20 transition flex items-center gap-2">
+            <span class="live-dot"></span>
+            <i data-lucide="monitor" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Mod LED Dewan Besar</span>
+            <span class="sm:hidden">LED</span>
+          </button>
+
+          <!-- Badge Pengguna SSO -->
+          <div id="header-user-pill" class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs">
+            <!-- Diisi oleh app.js -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Baris Bawah: Navigasi 7 Modul Teras -->
+      <nav id="main-nav" class="py-2 flex items-center gap-1.5 overflow-x-auto" aria-label="Navigasi Utama Modul Kolokium">
+        <!-- Diisi oleh app.js -->
+      </nav>
+    </div>
+  </header>
+
+  <!-- KANDUNGAN UTAMA DINAMIK -->
+  <main id="app-view" class="flex-1 max-w-7xl w-full mx-auto px-4 py-6 sm:py-8">
+    <!-- Dirender oleh app.js -->
+  </main>
+
+  <!-- FOOTER RASMI BERIDENTITI PERAK -->
+  <footer class="kalumpang-pattern-dark text-slate-300 border-t border-amber-400/25 mt-12">
+    <div class="perak-tristripe"></div>
+    <div class="max-w-7xl mx-auto px-4 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <div class="flex items-center gap-3">
+        <div id="footer-kalumpang-logo" class="opacity-90"></div>
+        <div id="footer-brand-text">
+          <!-- Diisi secara dinamik oleh renderChrome() -->
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10">
+          <span class="w-2 h-2 rounded-full bg-white"></span>
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span class="w-2 h-2 rounded-full bg-neutral-700 border border-white/30"></span>
+          Inspirasi Bendera Perak &amp; Bunga Kalumpang
+        </span>
+        <span class="font-mono-code text-amber-300/90">Edisi Aktif: KOL2027</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ======================================================================
+       MOD SKRIN PENUH LED DEWAN BESAR (?page=dashboard&mode=led)
+       ====================================================================== -->
+  <div id="led-overlay" class="led-fullscreen-overlay kalumpang-pattern-led hidden flex-col justify-between">
+    <!-- Dirender secara dinamik oleh app.js -->
+  </div>
+
+  <!-- ======================================================================
+       WIDGET TERAPUNG CHATBOT KOLOKIUM (MODUL 7 - GEMINI API)
+       ====================================================================== -->
+  <div id="chatbot-widget-root" class="fixed bottom-5 right-5 z-50 flex flex-col items-end">
+    <!-- Panel Chat Terapung -->
+    <div id="chatbot-drawer" class="hidden chatbot-panel w-[350px] sm:w-[395px] max-w-[calc(100vw-2rem)] h-[520px] max-h-[78vh] bg-white rounded-2xl border border-[#D9D4C7] overflow-hidden flex flex-col mb-3">
+      <div class="perak-tristripe"></div>
+      <div class="kalumpang-pattern-dark text-white px-4 py-3 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div id="chatbot-header-icon" class="w-9 h-9 rounded-full bg-amber-400/15 border border-amber-400/50 flex items-center justify-center"></div>
+          <div>
+            <p class="font-heading font-bold text-sm leading-tight">ChatBot Kolokium Perak</p>
+            <p class="text-[11px] text-amber-300 flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              Gemini API · Sumber: Kertas Konsep 2027
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button onclick="navigate('chatbot'); toggleChatbotDrawer(false);" title="Buka skrin penuh ChatBot" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white transition">
+            <i data-lucide="maximize-2" class="w-4 h-4"></i>
+          </button>
+          <button onclick="toggleChatbotDrawer(false)" title="Tutup" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white transition">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Senarai Mesej Widget -->
+      <div id="chatbot-drawer-messages" class="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#F8F7F4]">
+        <!-- Diisi oleh app.js -->
+      </div>
+
+      <!-- Cip Soalan Pantas -->
+      <div class="px-3 py-2 bg-white border-t border-slate-200 flex gap-1.5 overflow-x-auto">
+        <button onclick="sendChatbotMessage('Apakah format markah pusingan akhir?', true)" class="text-[11px] px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300/70 whitespace-nowrap font-medium transition">Format 50/50?</button>
+        <button onclick="sendChatbotMessage('Di mana lokasi Venue Inovasi?', true)" class="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 whitespace-nowrap font-medium transition">Lokasi Venue?</button>
+        <button onclick="sendChatbotMessage('Boleh tukar ahli kumpulan selepas tarikh tutup?', true)" class="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 whitespace-nowrap font-medium transition">Tukar ahli? (Eskalasi)</button>
+      </div>
+
+      <!-- Input Mesej Widget -->
+      <form onsubmit="handleDrawerChatSubmit(event)" class="p-2.5 bg-white border-t border-slate-200 flex items-center gap-2">
+        <input id="chatbot-drawer-input" type="text" placeholder="Tanya soalan tentang Kolokium..." class="flex-1 text-sm px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-[#111318] focus:ring-2 focus:ring-amber-400/50" />
+        <button type="submit" class="p-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 transition flex items-center justify-center">
+          <i data-lucide="send" class="w-4 h-4"></i>
+        </button>
+      </form>
+    </div>
+
+    <!-- Butang Terapung ChatBot -->
+    <button id="chatbot-fab" onclick="toggleChatbotDrawer()" class="group flex items-center gap-2.5 px-4 py-3 rounded-full bg-[#111318] hover:bg-neutral-800 text-white border-2 border-amber-400 shadow-xl shadow-black/25 transition-all hover:scale-105">
+      <span id="fab-kalumpang-icon" class="flex items-center"></span>
+      <span class="font-heading font-bold text-sm">Tanya ChatBot</span>
+      <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping absolute top-2 right-2"></span>
+    </button>
+  </div>
+
+  <!-- ======================================================================
+       MODAL UNIVERSAL (SSO, SLIP QR PENDAFTARAN, PREVIEW REPOSITARI, BERITA)
+       ====================================================================== -->
+  <div id="app-modal" class="fixed inset-0 z-[90] hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div id="app-modal-content" class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-[#E5E2DA] overflow-hidden">
+      <!-- Diisi oleh app.js -->
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION (Penjuru kiri bawah supaya tidak bertindih dengan Header atau ChatBot) -->
+  <div id="toast-box" class="fixed bottom-5 left-5 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- DOKUMEN CETAKAN RASMI SKRIP MC (HANYA KELIHATAN SEMASA CETAK A4) -->
+  <div id="print-mc-sheet" class="hidden"></div>
+
+  <!-- SKRIP DATA DIREKTORI KPM SATU MALAYSIA, SIMULASI & APLIKASI -->
+  <script src="kpm_directory.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

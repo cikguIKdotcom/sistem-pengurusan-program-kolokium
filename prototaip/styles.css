@@ -1,0 +1,374 @@
+/* ==========================================================================
+   SISTEM PENGURUSAN PROGRAM BERPUSAT (KOLOKIUM) - PROTOTYPING DESIGN SYSTEM
+   Identiti: Gaya Profesional Pendidikan · Motif Bunga Kalumpang Negeri Perak
+   Palet: Inspirasi Bendera Negeri Perak (Putih · Kuning · Hitam)
+   ========================================================================== */
+
+:root {
+  --perak-white: #FFFFFF;
+  --perak-ivory: #F8F7F4;
+  --perak-ivory-2: #F1EFE9;
+  --perak-border: #E5E2DA;
+  --perak-black: #111318;
+  --perak-charcoal: #1E222B;
+  --perak-led-bg: #090B10;
+  --perak-led-card: #121621;
+  --perak-led-border: #232A3B;
+  --perak-gold: #FACC15;
+  --perak-gold-mid: #EAB308;
+  --perak-gold-deep: #A16207;
+  --perak-gold-soft: #FEFCE8;
+  --status-live: #DC2626;
+  --status-qa: #D97706;
+  --status-done: #059669;
+  --status-rest: #64748B;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: var(--perak-ivory);
+  color: var(--perak-black);
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, .font-heading {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  letter-spacing: -0.015em;
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* --- Jalur Rasmi 3 Warna Bendera Negeri Perak (Putih · Kuning · Hitam) --- */
+.perak-tristripe {
+  height: 5px;
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    #FFFFFF 0%,
+    #FFFFFF 33.33%,
+    #FACC15 33.33%,
+    #FACC15 66.66%,
+    #111318 66.66%,
+    #111318 100%
+  );
+  border-bottom: 1px solid rgba(17, 19, 24, 0.12);
+}
+
+.perak-tristripe-vertical {
+  width: 6px;
+  background: linear-gradient(
+    180deg,
+    #FFFFFF 0%,
+    #FFFFFF 33.33%,
+    #FACC15 33.33%,
+    #FACC15 66.66%,
+    #111318 66.66%,
+    #111318 100%
+  );
+}
+
+.perak-flag-mini {
+  display: inline-flex;
+  flex-direction: column;
+  width: 22px;
+  height: 15px;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+.perak-flag-mini span:nth-child(1) { flex: 1; background: #FFFFFF; }
+.perak-flag-mini span:nth-child(2) { flex: 1; background: #FACC15; }
+.perak-flag-mini span:nth-child(3) { flex: 1; background: #111318; }
+
+/* --- Motif Bunga Kalumpang Negeri Perak (SVG Seamless Watermark Pattern) --- */
+/* Diinspirasikan daripada kelopak 5 bintang ukiran Istana Iskandariah & Batik Perak */
+.kalumpang-pattern-dark {
+  background-color: var(--perak-black);
+  background-image:
+    radial-gradient(circle at 88% 18%, rgba(250, 204, 21, 0.14), transparent 46%),
+    radial-gradient(circle at 12% 85%, rgba(250, 204, 21, 0.08), transparent 42%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23FACC15' stroke-opacity='0.085' stroke-width='1.1'%3E%3Cg transform='translate(60,60)'%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(72)'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(144)'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(216)'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(288)'/%3E%3Cpath d='M0 -10 L0 -24'/%3E%3Cpath d='M0 -10 L0 -24' transform='rotate(72)'/%3E%3Cpath d='M0 -10 L0 -24' transform='rotate(144)'/%3E%3Cpath d='M0 -10 L0 -24' transform='rotate(216)'/%3E%3Cpath d='M0 -10 L0 -24' transform='rotate(288)'/%3E%3Ccircle r='6.5'/%3E%3Ccircle r='2.3' fill='%23FACC15' fill-opacity='0.09'/%3E%3Ccircle cy='-20' r='1.5' transform='rotate(36)' fill='%23FACC15' fill-opacity='0.08'/%3E%3Ccircle cy='-20' r='1.5' transform='rotate(108)' fill='%23FACC15' fill-opacity='0.08'/%3E%3Ccircle cy='-20' r='1.5' transform='rotate(180)' fill='%23FACC15' fill-opacity='0.08'/%3E%3Ccircle cy='-20' r='1.5' transform='rotate(252)' fill='%23FACC15' fill-opacity='0.08'/%3E%3Ccircle cy='-20' r='1.5' transform='rotate(324)' fill='%23FACC15' fill-opacity='0.08'/%3E%3C/g%3E%3Cg transform='translate(0,0) scale(0.55)'%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(72)'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(144)'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(216)'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(288)'/%3E%3Ccircle r='6'/%3E%3C/g%3E%3Cg transform='translate(120,0) scale(0.55)'%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(144)'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(216)'/%3E%3Ccircle r='6'/%3E%3C/g%3E%3Cg transform='translate(0,120) scale(0.55)'%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(72)'/%3E%3Ccircle r='6'/%3E%3C/g%3E%3Cg transform='translate(120,120) scale(0.55)'%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -35 C8 -25 6 -14 0 -7 Z' transform='rotate(288)'/%3E%3Ccircle r='6'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  background-size: auto, auto, 120px 120px;
+}
+
+.kalumpang-pattern-light {
+  background-color: var(--perak-ivory);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg fill='none' stroke='%23A16207' stroke-opacity='0.055' stroke-width='1'%3E%3Cg transform='translate(70,70)'%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -34 C8 -25 6 -14 0 -7 Z'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -34 C8 -25 6 -14 0 -7 Z' transform='rotate(72)'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -34 C8 -25 6 -14 0 -7 Z' transform='rotate(144)'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -34 C8 -25 6 -14 0 -7 Z' transform='rotate(216)'/%3E%3Cpath d='M0 -7 C-6 -14 -8 -25 0 -34 C8 -25 6 -14 0 -7 Z' transform='rotate(288)'/%3E%3Ccircle r='6'/%3E%3Ccircle r='2' fill='%23A16207' fill-opacity='0.06'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  background-size: 140px 140px;
+}
+
+.kalumpang-pattern-led {
+  background-color: var(--perak-led-bg);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(250, 204, 21, 0.13), transparent 55%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150' viewBox='0 0 150 150'%3E%3Cg fill='none' stroke='%23FACC15' stroke-opacity='0.055' stroke-width='1.1'%3E%3Cg transform='translate(75,75)'%3E%3Cpath d='M0 -8 C-7 -16 -9 -28 0 -40 C9 -28 7 -16 0 -8 Z'/%3E%3Cpath d='M0 -8 C-7 -16 -9 -28 0 -40 C9 -28 7 -16 0 -8 Z' transform='rotate(72)'/%3E%3Cpath d='M0 -8 C-7 -16 -9 -28 0 -40 C9 -28 7 -16 0 -8 Z' transform='rotate(144)'/%3E%3Cpath d='M0 -8 C-7 -16 -9 -28 0 -40 C9 -28 7 -16 0 -8 Z' transform='rotate(216)'/%3E%3Cpath d='M0 -8 C-7 -16 -9 -28 0 -40 C9 -28 7 -16 0 -8 Z' transform='rotate(288)'/%3E%3Ccircle r='7'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+  background-size: auto, 150px 150px;
+}
+
+/* --- Pemisah Seksyen Ornamen Bunga Kalumpang --- */
+.kalumpang-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--perak-gold-deep);
+}
+.kalumpang-divider::before,
+.kalumpang-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(202, 138, 4, 0.45), transparent);
+}
+
+/* --- Kad Akademik Moden --- */
+.academic-card {
+  background: var(--perak-white);
+  border: 1px solid var(--perak-border);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(17, 19, 24, 0.04), 0 4px 16px rgba(17, 19, 24, 0.03);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.academic-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: rgba(202, 138, 4, 0.55);
+  box-shadow: 0 8px 24px rgba(17, 19, 24, 0.08);
+}
+
+/* --- Navigasi Aktif --- */
+.nav-pill {
+  position: relative;
+  color: rgba(255, 255, 255, 0.78);
+  transition: all 0.18s ease;
+  white-space: nowrap;
+}
+.nav-pill:hover {
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.08);
+}
+.nav-pill.active {
+  color: #111318;
+  background: #FACC15;
+  font-weight: 700;
+  box-shadow: 0 2px 10px rgba(250, 204, 21, 0.32);
+}
+
+/* --- Animasi LIVE Pulse --- */
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.25); }
+}
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #EF4444;
+  animation: livePulse 1.4s infinite ease-in-out;
+}
+
+/* --- Audio Equalizer Bars (Live Kolokium Unmuted) --- */
+@keyframes eqBounce {
+  0%, 100% { height: 4px; }
+  50% { height: 15px; }
+}
+.eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 16px;
+}
+.eq-bars span {
+  width: 3px;
+  background: #FACC15;
+  border-radius: 2px;
+  animation: eqBounce 0.75s infinite ease-in-out;
+}
+.eq-bars span:nth-child(2) { animation-delay: 0.18s; }
+.eq-bars span:nth-child(3) { animation-delay: 0.34s; }
+.eq-bars span:nth-child(4) { animation-delay: 0.12s; }
+
+/* --- News Ticker LED Dewan Besar --- */
+@keyframes tickerScroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.ticker-track {
+  display: flex;
+  width: max-content;
+  animation: tickerScroll 36s linear infinite;
+}
+.ticker-track:hover {
+  animation-play-state: paused;
+}
+
+/* --- Skrin Penuh Mod LED Dewan Besar --- */
+.led-fullscreen-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  overflow-y: auto;
+  color: #F8FAFC;
+}
+
+/* --- Butang Skala Rubrik Touch-First (Portal Juri) --- */
+.rubric-score-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1.5px solid #D6D3CB;
+  background: #FFFFFF;
+  color: #111318;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+  transition: all 0.14s ease;
+  cursor: pointer;
+}
+.rubric-score-btn:hover {
+  border-color: #111318;
+  background: #FEFCE8;
+}
+.rubric-score-btn.selected {
+  background: #111318;
+  color: #FACC15;
+  border-color: #111318;
+  box-shadow: 0 3px 10px rgba(17, 19, 24, 0.25);
+  transform: scale(1.05);
+}
+.rubric-score-btn-sm {
+  min-height: 36px;
+  border-radius: 9px;
+  border: 1.5px solid #D6D3CB;
+  background: #FFFFFF;
+  color: #111318;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+  transition: all 0.12s ease;
+  cursor: pointer;
+}
+.rubric-score-btn-sm:hover:not(:disabled) {
+  border-color: #111318;
+  background: #FEFCE8;
+}
+.rubric-score-btn-sm.selected {
+  background: #111318;
+  color: #FACC15;
+  border-color: #111318;
+  box-shadow: 0 2px 8px rgba(17, 19, 24, 0.24);
+}
+
+/* --- Jalur Animasi Bar Menunggu Sync (Luar Talian) --- */
+@keyframes syncStripes {
+  0% { background-position: 0 0; }
+  100% { background-position: 28px 0; }
+}
+.sync-bar-striped {
+  background-image: linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.28) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.28) 50%,
+    rgba(255, 255, 255, 0.28) 75%,
+    transparent 75%,
+    transparent
+  );
+  background-size: 28px 28px;
+  animation: syncStripes 1.1s linear infinite;
+}
+
+/* --- Video Feed Simulasi (Live Kolokium) --- */
+.video-stage-sim {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(circle at 30% 20%, #1f2937 0%, #0d111a 70%);
+}
+.video-stage-grid-active {
+  border: 2.5px solid #FACC15 !important;
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.22), 0 10px 25px rgba(0, 0, 0, 0.35);
+}
+
+/* --- ChatBot Floating Widget --- */
+.chatbot-panel {
+  box-shadow: 0 20px 50px rgba(17, 19, 24, 0.28);
+}
+
+/* --- Scrollbar Kemas --- */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}
+
+/* --- Transisi Paparan --- */
+@keyframes fadeSlideIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.view-enter {
+  animation: fadeSlideIn 0.22s ease-out;
+}
+
+/* --- Balloon Notification Badge (Ketua Juri & Ketua Urusetia) --- */
+@keyframes balloonBounce {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65); }
+  50% { transform: scale(1.1); box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+}
+.balloon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: #DC2626;
+  color: #FFFFFF;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  animation: balloonBounce 1.8s infinite ease-in-out;
+}
+
+/* --- Format Cetakan Rasmi A4 (1 Muka Surat · Skrip MC & Slip QR Finalis) --- */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+  body {
+    background: #FFFFFF !important;
+    color: #111318 !important;
+  }
+  body > *:not(#print-mc-sheet) {
+    display: none !important;
+  }
+  #print-mc-sheet {
+    display: block !important;
+    width: 100% !important;
+    background: #FFFFFF !important;
+    color: #111318 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

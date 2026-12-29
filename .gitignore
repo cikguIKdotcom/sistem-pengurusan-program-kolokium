@@ -1,0 +1,23 @@
+# Sistem Pengurusan Program Kolokium — .gitignore
+
+# Rahsia & Konfigurasi Tempatan
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+client_secret*.json
+
+# Node / Build / Logs
+node_modules/
+npm-debug.log*
+*.log
+
+# Fail Sistem Operasi & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.tmp

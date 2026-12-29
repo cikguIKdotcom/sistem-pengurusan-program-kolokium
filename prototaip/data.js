@@ -1,0 +1,1090 @@
+/* ==========================================================================
+   DATA SIMULASI & KONFIGURASI DINAMIK (CONFIG-DRIVEN)
+   Mencerminkan struktur Google Sheets MASTER_KOLOKIUM & DB_KOLOKIUM_2027
+   ========================================================================== */
+
+const KALUMPANG_SVG = (size = 28, color = '#FACC15', extraClass = '') => `
+<svg class="${extraClass}" width="${size}" height="${size}" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <g transform="translate(50,50)">
+    <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2.4"/>
+    <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2.4" transform="rotate(72)"/>
+    <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2.4" transform="rotate(144)"/>
+    <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2.4" transform="rotate(216)"/>
+    <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2.4" transform="rotate(288)"/>
+    <line x1="0" y1="-13" x2="0" y2="-33" stroke="${color}" stroke-width="1.6" stroke-linecap="round"/>
+    <line x1="0" y1="-13" x2="0" y2="-33" stroke="${color}" stroke-width="1.6" stroke-linecap="round" transform="rotate(72)"/>
+    <line x1="0" y1="-13" x2="0" y2="-33" stroke="${color}" stroke-width="1.6" stroke-linecap="round" transform="rotate(144)"/>
+    <line x1="0" y1="-13" x2="0" y2="-33" stroke="${color}" stroke-width="1.6" stroke-linecap="round" transform="rotate(216)"/>
+    <line x1="0" y1="-13" x2="0" y2="-33" stroke="${color}" stroke-width="1.6" stroke-linecap="round" transform="rotate(288)"/>
+    <path d="M0 -18 C-2.5 -23 -2.5 -27 0 -31 C2.5 -27 2.5 -23 0 -18 Z" fill="${color}" fill-opacity="0.65" transform="rotate(36)"/>
+    <path d="M0 -18 C-2.5 -23 -2.5 -27 0 -31 C2.5 -27 2.5 -23 0 -18 Z" fill="${color}" fill-opacity="0.65" transform="rotate(108)"/>
+    <path d="M0 -18 C-2.5 -23 -2.5 -27 0 -31 C2.5 -27 2.5 -23 0 -18 Z" fill="${color}" fill-opacity="0.65" transform="rotate(180)"/>
+    <path d="M0 -18 C-2.5 -23 -2.5 -27 0 -31 C2.5 -27 2.5 -23 0 -18 Z" fill="${color}" fill-opacity="0.65" transform="rotate(252)"/>
+    <path d="M0 -18 C-2.5 -23 -2.5 -27 0 -31 C2.5 -27 2.5 -23 0 -18 Z" fill="${color}" fill-opacity="0.65" transform="rotate(324)"/>
+    <circle r="10" fill="#111318" stroke="${color}" stroke-width="2.4"/>
+    <circle r="4.5" fill="${color}"/>
+  </g>
+</svg>`;
+
+const MOCK_QR_SVG = (code = 'KOL2027') => `
+<svg width="86" height="86" viewBox="0 0 86 86" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="QR Code ${code}">
+  <rect width="86" height="86" rx="8" fill="#FFFFFF"/>
+  <rect x="6" y="6" width="22" height="22" rx="2" stroke="#111318" stroke-width="4"/>
+  <rect x="12" y="12" width="10" height="10" fill="#111318"/>
+  <rect x="58" y="6" width="22" height="22" rx="2" stroke="#111318" stroke-width="4"/>
+  <rect x="64" y="12" width="10" height="10" fill="#111318"/>
+  <rect x="6" y="58" width="22" height="22" rx="2" stroke="#111318" stroke-width="4"/>
+  <rect x="12" y="64" width="10" height="10" fill="#111318"/>
+  <rect x="34" y="8" width="6" height="6" fill="#111318"/>
+  <rect x="44" y="8" width="8" height="6" fill="#111318"/>
+  <rect x="34" y="18" width="12" height="6" fill="#111318"/>
+  <rect x="36" y="34" width="14" height="14" rx="2" fill="#EAB308"/>
+  <rect x="40" y="38" width="6" height="6" fill="#111318"/>
+  <rect x="8" y="36" width="8" height="6" fill="#111318"/>
+  <rect x="20" y="36" width="10" height="12" fill="#111318"/>
+  <rect x="56" y="36" width="10" height="6" fill="#111318"/>
+  <rect x="70" y="36" width="10" height="10" fill="#111318"/>
+  <rect x="34" y="54" width="8" height="10" fill="#111318"/>
+  <rect x="46" y="56" width="14" height="6" fill="#111318"/>
+  <rect x="64" y="54" width="14" height="8" fill="#111318"/>
+  <rect x="36" y="70" width="12" height="10" fill="#111318"/>
+  <rect x="54" y="68" width="8" height="12" fill="#111318"/>
+  <rect x="66" y="68" width="14" height="12" fill="#111318"/>
+</svg>`;
+
+// Penjana Avatar Potret Profesional (jika gambar sebenar belum dimuat naik)
+function makePortraitSvg(initials, accent = '#FACC15', bg = '#1E2433') {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg}"/><stop offset="100%" stop-color="#111318"/></linearGradient></defs>
+    <rect width="128" height="128" rx="64" fill="url(#g)"/>
+    <circle cx="64" cy="48" r="22" fill="${accent}" fill-opacity="0.24" stroke="${accent}" stroke-width="2.5"/>
+    <path d="M26 116 C28 86, 100 86, 102 116" fill="${accent}" fill-opacity="0.2" stroke="${accent}" stroke-width="2.5"/>
+    <text x="64" y="55" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="22" font-weight="800">${initials}</text>
+  </svg>`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+}
+
+const INITIAL_STATE = {
+  edisiAktif: {
+    edisi_id: 'KOL2027',
+    tahun: 2027,
+    nama_program: 'Kolokium XXXXX',
+    singkatan: 'Kolokium XXXXX',
+    anjuran: 'Anjuran Sektor Sumber Teknologi Pendidikan, Jabatan Pendidikan Negeri Perak',
+    dikuasakan_oleh: 'Dikuasakan oleh Pejabat Pendidikan Negeri Perak Daerah Perak Tengah',
+    tema: 'Memartabat Amalan Terbaik & Inovasi Pendidikan Berimpak Tinggi',
+    tarikh: '12 – 13 Ogos 2027',
+    tarikh_hari_akhir: '13 Ogos 2027',
+    lokasi_utama: 'Dewan Besar & Bilik Seminar Utama, Perak Tengah',
+    berat_awal_pct: 50,
+    berat_akhir_pct: 50,
+    min_juri: 2,
+    maks_ahli: 5,
+    status_pendaftaran: 'BUKA',
+    tarikh_tutup_daftar: '31 Julai 2027'
+  },
+
+  // Daftar Pengguna SSO (Users_Roles — Role-Strict Workspace!)
+  ssoProfiles: [
+    {
+      id: 'guest',
+      nama: 'Pelawat Awam',
+      email: null,
+      peranan: ['AWAM'],
+      juri_gelaran: '',
+      label: 'Pelawat Awam (Portal Umum)',
+      organisasi: 'Orang Awam',
+      no_tel: '',
+      assignedVenues: [],
+      assignedKategori: [],
+      status_aktif: true
+    },
+    {
+      id: 'ketua_juri',
+      nama: 'Prof. Madya Dr. Razak bin Mansor',
+      email: 'dr.razak.ketuajuri@gmail.com',
+      peranan: ['KETUA_JURI'],
+      juri_gelaran: 'Ketua Juri',
+      label: 'Ketua Juri · Dr. Razak (@gmail.com)',
+      organisasi: 'Fakulti Pendidikan, UPSI',
+      no_tel: '019-5541201',
+      assignedVenues: ['V6', 'V1', 'V2', 'V3', 'V4', 'V5'],
+      assignedKategori: ['CAT_IN', 'CAT_KT'],
+      status_aktif: true
+    },
+    {
+      id: 'juri_2',
+      nama: 'Dr. Suraya binti Ahmad',
+      email: 'suraya.juri2@moe-dl.edu.my',
+      peranan: ['JURI'],
+      juri_gelaran: 'Juri 2',
+      label: 'Juri 2 · Dr. Suraya (IPG Ipoh)',
+      organisasi: 'IPG Kampus Ipoh',
+      no_tel: '012-4419820',
+      assignedVenues: ['V6', 'V1', 'V2'],
+      assignedKategori: ['CAT_IN', 'CAT_KT'],
+      status_aktif: true
+    },
+    {
+      id: 'juri_3',
+      nama: 'En. Zamri bin Ismail',
+      email: 'zamri.juri3@gmail.com',
+      peranan: ['JURI'],
+      juri_gelaran: 'Juri 3',
+      label: 'Juri 3 · En. Zamri (@gmail.com)',
+      organisasi: 'PPD Perak Tengah',
+      no_tel: '013-6612098',
+      assignedVenues: ['V6', 'V1', 'V4', 'V5'],
+      assignedPusingan: ['AWAL', 'AKHIR'],
+      assignedKategori: ['CAT_IN', 'CAT_KT'],
+      status_aktif: true
+    },
+    {
+      id: 'juri_akhir_3',
+      nama: 'En. Kamal bin Ariffin',
+      email: 'kamal.juriakhir3@gmail.com',
+      peranan: ['JURI'],
+      juri_gelaran: 'Juri Akhir 3 (V6)',
+      label: 'Juri Akhir 3 · Venue 6 (@gmail.com)',
+      organisasi: 'Panel Industri STEM Perak',
+      no_tel: '019-7734112',
+      assignedVenues: ['V6'],
+      assignedPusingan: ['AKHIR'],
+      assignedKategori: ['CAT_IN', 'CAT_KT'],
+      status_aktif: true
+    },
+    {
+      id: 'ketua_urusetia',
+      nama: 'Pn. Siti Aminah binti Musa',
+      email: 'ketua.urusetia@moe-dl.edu.my',
+      peranan: ['KETUA_URUSETIA'],
+      juri_gelaran: '',
+      label: 'Ketua Urusetia · Pn. Siti Aminah',
+      organisasi: 'SSTP JPN Perak / PPD Perak Tengah',
+      no_tel: '012-5550101',
+      assignedVenues: ['V6', 'V1', 'V2', 'V3', 'V4', 'V5'],
+      assignedKategori: ['CAT_IN', 'CAT_KT', 'CAT_AT'],
+      status_aktif: true
+    },
+    {
+      id: 'urusetia_v6',
+      nama: 'En. Firdaus bin Azman',
+      email: 'firdaus.venue6@moe-dl.edu.my',
+      peranan: ['URUSETIA_VENUE'],
+      juri_gelaran: '',
+      label: 'Urusetia Venue 6 (Dewan Besar)',
+      organisasi: 'SSTP, JPN Perak',
+      no_tel: '013-5112098',
+      assignedVenues: ['V6'],
+      assignedKategori: [],
+      status_aktif: true
+    },
+    {
+      id: 'urusetia_v1',
+      nama: 'Pn. Salmah binti Yusof',
+      email: 'salmah.venue1@gmail.com',
+      peranan: ['URUSETIA_VENUE'],
+      juri_gelaran: '',
+      label: 'Urusetia Venue 1 & 2 (@gmail.com)',
+      organisasi: 'PPD Perak Tengah',
+      no_tel: '017-6623104',
+      assignedVenues: ['V1', 'V2'],
+      assignedKategori: [],
+      status_aktif: true
+    },
+    {
+      id: 'publisiti',
+      nama: 'Pn. Nurul Huda binti Karim',
+      email: 'publisiti.kolokium@gmail.com',
+      peranan: ['PUBLISITI'],
+      juri_gelaran: '',
+      label: 'Unit Publisiti (@gmail.com)',
+      organisasi: 'Unit Media & Publisiti SSTP Perak',
+      no_tel: '016-7789201',
+      assignedVenues: [],
+      assignedKategori: [],
+      status_aktif: true
+    },
+    {
+      id: 'admin',
+      nama: 'Tn. Hj. Zulkifli bin Othman',
+      email: 'admin.kolokium@moe-dl.edu.my',
+      peranan: ['SUPER_ADMIN'],
+      juri_gelaran: '',
+      label: 'Super Admin (SSTP / PPD Perak Tengah)',
+      organisasi: 'SSTP JPN Perak / PPD Perak Tengah',
+      no_tel: '012-5550104',
+      assignedVenues: ['V6', 'V1', 'V2', 'V3', 'V4', 'V5'],
+      assignedKategori: ['CAT_IN', 'CAT_KT', 'CAT_AT'],
+      status_aktif: true
+    },
+    {
+      id: 'peserta_ketua',
+      nama: 'Ts. Pn. Aisyah binti Rahman',
+      email: 'aisyah.smkrpb@moe-dl.edu.my',
+      peranan: ['PESERTA_KETUA'],
+      juri_gelaran: 'Ketua Pembentang',
+      label: 'Peserta (Ketua · ★ Finalis) · Ts. Pn. Aisyah (KOL27-IN-001)',
+      organisasi: 'SMK Raja Permaisuri Bainun, Ipoh',
+      no_tel: '019-5501234',
+      peserta_id: 'KOL27-IN-001',
+      assignedVenues: [],
+      assignedKategori: [],
+      status_aktif: true
+    },
+    {
+      id: 'peserta_ahli',
+      nama: 'En. Faizal bin Hashim',
+      email: 'faizal.smkrpb@moe-dl.edu.my',
+      peranan: ['PESERTA_AHLI'],
+      juri_gelaran: 'Ahli Kumpulan',
+      label: 'Peserta (Ahli · ★ Finalis) · En. Faizal (KOL27-IN-001 · Paparan)',
+      organisasi: 'SMK Raja Permaisuri Bainun, Ipoh',
+      no_tel: '019-5509988',
+      peserta_id: 'KOL27-IN-001',
+      assignedVenues: [],
+      assignedKategori: [],
+      status_aktif: true
+    },
+    {
+      id: 'peserta_biasa',
+      nama: 'Pn. Norazura binti Mahmud',
+      email: 'norazura.smkkevii@moe-dl.edu.my',
+      peranan: ['PESERTA_KETUA'],
+      juri_gelaran: 'Ketua Pembentang',
+      label: 'Peserta (Ketua · Bukan Finalis) · Pn. Norazura (KOL27-IN-004)',
+      organisasi: 'SMK King Edward VII, Taiping',
+      no_tel: '017-4452210',
+      peserta_id: 'KOL27-IN-004',
+      assignedVenues: [],
+      assignedKategori: [],
+      status_aktif: true
+    }
+  ],
+
+  // Panel Juri Mengikut Venue & Pusingan (3+ Juri per Venue, boleh tambah)
+  panelJuriVenue: {
+    AKHIR_V6: [
+      { user_id: 'ketua_juri', gelaran: 'Ketua Juri', nama: 'Prof. Madya Dr. Razak bin Mansor', email: 'dr.razak.ketuajuri@gmail.com', organisasi: 'Fakulti Pendidikan, UPSI' },
+      { user_id: 'juri_2', gelaran: 'Juri 2', nama: 'Dr. Suraya binti Ahmad', email: 'suraya.juri2@moe-dl.edu.my', organisasi: 'IPG Kampus Ipoh' },
+      { user_id: 'juri_akhir_3', gelaran: 'Juri 3', nama: 'En. Kamal bin Ariffin', email: 'kamal.juriakhir3@gmail.com', organisasi: 'Panel Industri STEM Perak' }
+    ],
+    AWAL_V6: [
+      { user_id: 'ketua_juri', gelaran: 'Ketua Juri', nama: 'Prof. Madya Dr. Razak bin Mansor', email: 'dr.razak.ketuajuri@gmail.com', organisasi: 'Fakulti Pendidikan, UPSI' },
+      { user_id: 'juri_2', gelaran: 'Juri 2', nama: 'Dr. Suraya binti Ahmad', email: 'suraya.juri2@moe-dl.edu.my', organisasi: 'IPG Kampus Ipoh' },
+      { user_id: 'juri_3', gelaran: 'Juri 3', nama: 'En. Zamri bin Ismail', email: 'zamri.juri3@gmail.com', organisasi: 'PPD Perak Tengah' }
+    ],
+    AWAL_V1: [
+      { user_id: 'ketua_juri', gelaran: 'Ketua Juri', nama: 'Prof. Madya Dr. Razak bin Mansor', email: 'dr.razak.ketuajuri@gmail.com', organisasi: 'Fakulti Pendidikan, UPSI' },
+      { user_id: 'juri_2', gelaran: 'Juri 2', nama: 'Dr. Suraya binti Ahmad', email: 'suraya.juri2@moe-dl.edu.my', organisasi: 'IPG Kampus Ipoh' },
+      { user_id: 'juri_3', gelaran: 'Juri 3', nama: 'En. Zamri bin Ismail', email: 'zamri.juri3@gmail.com', organisasi: 'PPD Perak Tengah' }
+    ]
+  },
+
+  // Config_Kategori (Dinamik N Kategori · Menyokong Individu / Berkumpulan & Had Maks Ahli)
+  kategori: [
+    {
+      kategori_id: 'CAT_IN',
+      kod: 'IN',
+      nama: 'Inovasi Pendidikan',
+      penerangan: 'Produk, sistem digital, alat bantu mengajar atau kaedah baharu berimpak tinggi.',
+      jenis_penyertaan: 'BERKUMPULAN',
+      maks_ahli: 4,
+      kuota_finalis_top_k: 3,
+      venue_akhir_id: 'V6',
+      wajib_kertas: true,
+      wajib_slaid: true,
+      wajib_poster: true,
+      wajib_video: false
+    },
+    {
+      kategori_id: 'CAT_KT',
+      kod: 'KT',
+      nama: 'Kajian Tindakan',
+      penerangan: 'Penyelidikan tindakan sistematik untuk menambah baik PdP dan pengurusan pendidikan.',
+      jenis_penyertaan: 'BERKUMPULAN',
+      maks_ahli: 3,
+      kuota_finalis_top_k: 5,
+      venue_akhir_id: 'V6',
+      wajib_kertas: true,
+      wajib_slaid: true,
+      wajib_poster: false,
+      wajib_video: false
+    },
+    {
+      kategori_id: 'CAT_AT',
+      kod: 'AT',
+      nama: 'Amalan Terbaik Digital (Kategori N)',
+      penerangan: 'Contoh kategori individu yang boleh diaktifkan atau diubah suai pada tahun hadapan.',
+      jenis_penyertaan: 'INDIVIDU',
+      maks_ahli: 1,
+      kuota_finalis_top_k: 3,
+      venue_akhir_id: 'V6',
+      wajib_kertas: true,
+      wajib_slaid: true,
+      wajib_poster: false,
+      wajib_video: true
+    }
+  ],
+
+  // Config_Venue (6 Venue — 100% YouTube Live Unlisted + Aturcara Semasa Venue)
+  venues: [
+    {
+      venue_id: 'V6',
+      kod: 'VENUE 6',
+      nama: 'Venue 6 — Inovasi',
+      lokasi: 'Dewan Besar',
+      kategori_id: 'CAT_IN',
+      kategori_nama: 'Inovasi Pendidikan',
+      isDewanBesar: true,
+      status_venue: 'LIVE',
+      status_pembentangan: 'MEMBENTANG',
+      peserta_semasa_id: 'KOL27-IN-001',
+      peserta_seterusnya_id: 'KOL27-IN-002',
+      youtube_live_url: 'https://youtube.com/live/perak-v6-inovasi-unlisted',
+      youtube_live_id: 'perak-v6-inovasi-unlisted',
+      kod_finalis_hari_ini: 'FIN-V6-27',
+      penonton: 184,
+      urusetia: 'En. Firdaus bin Azman',
+      kemaskini: '10:22 AM',
+      aturcara: [
+        { masa: '08:30 AM', perkara: 'Pendaftaran Peserta & Persediaan Pameran Inovasi', status: 'SELESAI' },
+        { masa: '09:30 AM', perkara: 'Ucapan Perasmian & Taklimat Penjurian Inovasi', status: 'SELESAI' },
+        { masa: '10:10 AM', perkara: 'Sesi Pembentangan Inovasi Pusingan Awal (Giliran 1–4)', status: 'SEMASA' },
+        { masa: '12:30 PM', perkara: 'Rehat & Penyelarasan Markah Panel Juri', status: 'AKAN_DATANG' },
+        { masa: '02:15 PM', perkara: 'Pusingan Akhir Inovasi (Top-3 Dewan Besar)', status: 'AKAN_DATANG' }
+      ]
+    },
+    {
+      venue_id: 'V1',
+      kod: 'VENUE 1',
+      nama: 'Venue 1 — Kajian Tindakan',
+      lokasi: 'Bilik Seminar Kalumpang 1',
+      kategori_id: 'CAT_KT',
+      kategori_nama: 'Kajian Tindakan',
+      isDewanBesar: false,
+      status_venue: 'LIVE',
+      status_pembentangan: 'MEMBENTANG',
+      peserta_semasa_id: 'KOL27-KT-001',
+      peserta_seterusnya_id: 'KOL27-KT-002',
+      youtube_live_url: 'https://youtube.com/live/perak-v1-kt-unlisted',
+      youtube_live_id: 'perak-v1-kt-unlisted',
+      kod_finalis_hari_ini: 'FIN-V1-27',
+      penonton: 62,
+      urusetia: 'Pn. Salmah binti Yusof',
+      kemaskini: '10:20 AM',
+      aturcara: [
+        { masa: '09:00 AM', perkara: 'Taklimat Pembentang & Semakan Slaid Venue 1', status: 'SELESAI' },
+        { masa: '10:10 AM', perkara: 'Pembentangan Kajian Tindakan Sesi Pagi (Matematik & BM)', status: 'SEMASA' },
+        { masa: '11:30 AM', perkara: 'Sesi Rumusan & Penyerahan Markah Panel Juri', status: 'AKAN_DATANG' }
+      ]
+    },
+    {
+      venue_id: 'V2',
+      kod: 'VENUE 2',
+      nama: 'Venue 2 — Kajian Tindakan',
+      lokasi: 'Bilik Seminar Kalumpang 2',
+      kategori_id: 'CAT_KT',
+      kategori_nama: 'Kajian Tindakan',
+      isDewanBesar: false,
+      status_venue: 'LIVE',
+      status_pembentangan: 'SOAL_JAWAB',
+      peserta_semasa_id: 'KOL27-KT-003',
+      peserta_seterusnya_id: 'KOL27-KT-004',
+      youtube_live_url: 'https://youtube.com/live/perak-v2-kt-unlisted',
+      youtube_live_id: 'perak-v2-kt-unlisted',
+      penonton: 51,
+      urusetia: 'Pn. Salmah binti Yusof',
+      kemaskini: '10:24 AM',
+      aturcara: [
+        { masa: '09:00 AM', perkara: 'Pendaftaran Bilik & Ujian Audio YouTube Live', status: 'SELESAI' },
+        { masa: '10:10 AM', perkara: 'Pembentangan Sains & Bahasa Inggeris (Sesi Q&A)', status: 'SEMASA' },
+        { masa: '11:30 AM', perkara: 'Penutup Sesi Pagi Venue 2', status: 'AKAN_DATANG' }
+      ]
+    },
+    {
+      venue_id: 'V3',
+      kod: 'VENUE 3',
+      nama: 'Venue 3 — Kajian Tindakan',
+      lokasi: 'Bilik Seminar Kalumpang 3',
+      kategori_id: 'CAT_KT',
+      kategori_nama: 'Kajian Tindakan',
+      isDewanBesar: false,
+      status_venue: 'REHAT',
+      status_pembentangan: 'REHAT',
+      peserta_semasa_id: null,
+      peserta_seterusnya_id: 'KOL27-KT-005',
+      youtube_live_url: 'https://youtube.com/live/perak-v3-kt-unlisted',
+      youtube_live_id: 'perak-v3-kt-unlisted',
+      penonton: 19,
+      urusetia: 'Cik Ainul Mardhiah',
+      kemaskini: '10:15 AM',
+      aturcara: [
+        { masa: '09:15 AM', perkara: 'Pembentangan Kumpulan Pertama', status: 'SELESAI' },
+        { masa: '10:15 AM', perkara: 'Rehat Minum Pagi & Pertukaran Slaid', status: 'SEMASA' },
+        { masa: '10:35 AM', perkara: 'Sambungan Pembentangan Pendidikan Islam', status: 'AKAN_DATANG' }
+      ]
+    },
+    {
+      venue_id: 'V4',
+      kod: 'VENUE 4',
+      nama: 'Venue 4 — Kajian Tindakan',
+      lokasi: 'Bilik Seminar Kalumpang 4',
+      kategori_id: 'CAT_KT',
+      kategori_nama: 'Kajian Tindakan',
+      isDewanBesar: false,
+      status_venue: 'LIVE',
+      status_pembentangan: 'MEMBENTANG',
+      peserta_semasa_id: 'KOL27-KT-006',
+      peserta_seterusnya_id: 'KOL27-KT-007',
+      youtube_live_url: 'https://youtube.com/live/perak-v4-kt-unlisted',
+      youtube_live_id: 'perak-v4-kt-unlisted',
+      penonton: 47,
+      urusetia: 'En. Shahrul Nizam',
+      kemaskini: '10:21 AM',
+      aturcara: [
+        { masa: '09:15 AM', perkara: 'Taklimat Moderator Venue 4', status: 'SELESAI' },
+        { masa: '10:10 AM', perkara: 'Pembentangan Literasi Awal & Sains Komputer', status: 'SEMASA' },
+        { masa: '11:45 AM', perkara: 'Moderasi Markah Venue 4', status: 'AKAN_DATANG' }
+      ]
+    },
+    {
+      venue_id: 'V5',
+      kod: 'VENUE 5',
+      nama: 'Venue 5 — Kajian Tindakan',
+      lokasi: 'Bilik Seminar Kalumpang 5',
+      kategori_id: 'CAT_KT',
+      kategori_nama: 'Kajian Tindakan',
+      isDewanBesar: false,
+      status_venue: 'LIVE',
+      status_pembentangan: 'MEMBENTANG',
+      peserta_semasa_id: 'KOL27-KT-008',
+      peserta_seterusnya_id: 'KOL27-KT-009',
+      youtube_live_url: 'https://youtube.com/live/perak-v5-kt-unlisted',
+      youtube_live_id: 'perak-v5-kt-unlisted',
+      penonton: 58,
+      urusetia: 'Pn. Rohana Latif',
+      kemaskini: '10:23 AM',
+      aturcara: [
+        { masa: '09:15 AM', perkara: 'Sesi Pembukaan Venue 5', status: 'SELESAI' },
+        { masa: '10:10 AM', perkara: 'Pembentangan Kesejahteraan Murid & Geografi', status: 'SEMASA' },
+        { masa: '11:45 AM', perkara: 'Sesi Penutup & Soal Jawab Terbuka', status: 'AKAN_DATANG' }
+      ]
+    }
+  ],
+
+  // Pendaftaran_Peserta (Dilengkapi gambar_url + markah dikaitkan dengan Ketua Juri, Juri 2, Juri 3)
+  peserta: [
+    // --- INOVASI (Venue 6 - Dewan Besar) ---
+    {
+      peserta_id: 'KOL27-IN-001',
+      kategori_id: 'CAT_IN',
+      venue_awal_id: 'V6',
+      giliran_awal: 1,
+      masa_slot: '10:10 – 10:30 AM',
+      nama_ketua: 'Ts. Pn. Aisyah binti Rahman',
+      email_ketua: 'aisyah.smkrpb@moe-dl.edu.my',
+      no_tel: '019-5501234',
+      gambar_url: makePortraitSvg('AR', '#FACC15', '#1E293B'),
+      ahli: ['En. Faizal bin Hashim', 'Cik Nadia binti Kamarul'],
+      ahli_detail: [
+        { nama: 'En. Faizal bin Hashim', email: 'faizal.smkrpb@moe-dl.edu.my' },
+        { nama: 'Cik Nadia binti Kamarul', email: 'nadia.smkrpb@gmail.com' }
+      ],
+      jenis_org: 'Guru / Warga Sekolah',
+      kod_org: 'AEA2041',
+      organisasi: 'SEKOLAH MENENGAH KEBANGSAAN RAJA PERMAISURI BAINUN',
+      daerah: 'KINTA UTARA',
+      negeri: 'PERAK',
+      edit_count: 0,
+      maks_edit: 3,
+      sejarah_edit: [],
+      tajuk: 'Kit IoT "PerakSmartLab": Pengesanan Eksperimen Sains Berbantukan AI & Papan Pemuka Masa Nyata',
+      butiran_led: 'Kit sensor kos rendah bersepadu analitik AI bagi mempercepat amali Sains Tingkatan 4 di makmal sekolah.',
+      abstrak: 'Inovasi PerakSmartLab membangunkan kit penderia mikro-pengawal berkos rendah yang membolehkan murid merekod bacaan suhu, pH dan kekonduksian secara automatik ke papan pemuka web. Ujian rintis di 6 sekolah menengah Perak menunjukkan peningkatan 41% ketepatan data amali.',
+      persetujuan_repositari: 'TERHAD_SSO',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: true,
+      venue_akhir_id: 'V6',
+      hadir_akhir: true,
+      masa_hadir_akhir: '08:42 AM',
+      tarikh_hadir_akhir: '13 Ogos 2027',
+      kaedah_hadir_akhir: 'KOD_FINALIS',
+      markah_awal_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 91.5 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 89.0 },
+        { juri_id: 'juri_3', juri: 'Juri 3 · En. Zamri', skor: 90.5 }
+      ],
+      markah_akhir_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 92.0 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 89.5 }
+      ]
+    },
+    {
+      peserta_id: 'KOL27-IN-002',
+      kategori_id: 'CAT_IN',
+      venue_awal_id: 'V6',
+      giliran_awal: 2,
+      masa_slot: '10:35 – 10:55 AM',
+      nama_ketua: 'En. Muhammad Syafiq bin Rosli',
+      gambar_url: makePortraitSvg('MS', '#FACC15', '#27272A'),
+      ahli: ['Pn. Liyana binti Zaki'],
+      organisasi: 'SK Seri Ampang, Ipoh',
+      tajuk: 'Papan Permainan Hibrid AR "Jejak Kalumpang" untuk Pemulihan Literasi & Numerasi Tahap 1',
+      butiran_led: 'Menggabungkan kad fizikal bermotif warisan Perak dan imbasan Realiti Terimbuh (AR) bagi murid pemulihan.',
+      abstrak: 'Jejak Kalumpang ialah inovasi bahan bantu mengajar hibrid yang menggabungkan papan permainan fizikal dan kad AR tanpa memerlukan internet berkelajuan tinggi. Dapatan menunjukkan penguasaan suku kata tertutup meningkat daripada 48% kepada 90% dalam 6 minggu.',
+      persetujuan_repositari: 'AWAM',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: true,
+      markah_awal_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 87.5 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 89.0 }
+      ],
+      markah_akhir_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 88.5 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 90.0 }
+      ]
+    },
+    {
+      peserta_id: 'KOL27-IN-003',
+      kategori_id: 'CAT_IN',
+      venue_awal_id: 'V6',
+      giliran_awal: 3,
+      masa_slot: '11:00 – 11:20 AM',
+      nama_ketua: 'Dr. Kavitha a/p Subramaniam',
+      gambar_url: makePortraitSvg('KS', '#FACC15', '#312E81'),
+      ahli: ['En. Lim Wei Jian'],
+      organisasi: 'Kolej Vokasional Kuala Kangsar',
+      tajuk: 'Simulator Litar Pneumatik Interaktif Berasaskan Web untuk Latihan Kemahiran TVET',
+      butiran_led: 'Simulator pelayar tanpa pemasangan perisian bagi latihan reka bentuk litar pneumatik secara kendiri.',
+      abstrak: 'Simulator ini dibina bagi mengatasi kekangan bilangan bengkel fizikal di kolej vokasional. Pelajar dapat membina, menguji injap dan mengesan kerosakan litar sebelum sesi amali sebenar.',
+      persetujuan_repositari: 'EMBARGO_INOVASI',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: true,
+      markah_awal_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 85.0 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 84.0 },
+        { juri_id: 'juri_3', juri: 'Juri 3 · En. Zamri', skor: 86.0 }
+      ],
+      markah_akhir_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 86.0 }
+      ]
+    },
+    {
+      peserta_id: 'KOL27-IN-004',
+      kategori_id: 'CAT_IN',
+      venue_awal_id: 'V6',
+      giliran_awal: 4,
+      masa_slot: '11:25 – 11:45 AM',
+      nama_ketua: 'Pn. Norazura binti Mahmud',
+      email_ketua: 'norazura.smkkevii@moe-dl.edu.my',
+      no_tel: '017-4452210',
+      gambar_url: makePortraitSvg('NM', '#FACC15', '#3F3F46'),
+      ahli: [],
+      ahli_detail: [],
+      jenis_org: 'Guru / Warga Sekolah',
+      kod_org: 'AEB6051',
+      organisasi: 'SEKOLAH MENENGAH KEBANGSAAN KING EDWARD VII',
+      daerah: 'LARUT MATANG DAN SELAMA',
+      negeri: 'PERAK',
+      edit_count: 0,
+      maks_edit: 3,
+      sejarah_edit: [],
+      tajuk: 'Modul Mikro-Pembelajaran "SejarahKita" Menggunakan Garis Masa Audio Interaktif',
+      butiran_led: 'Aplikasi garis masa audio pendek berstruktur peta pemikiran untuk ulang kaji pantas Sejarah SPM.',
+      abstrak: 'SejarahKita menyediakan kapsul audio 3 minit disertai peta kronologi interaktif yang memudahkan murid mengingat fakta utama Sejarah KSSM.',
+      persetujuan_repositari: 'AWAM',
+      status_semakan: 'MENUNGGU',
+      layak_akhir: false,
+      markah_awal_juri: [
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 81.5 }
+      ],
+      markah_akhir_juri: []
+    },
+
+    // --- KAJIAN TINDAKAN (Venue 1 hingga Venue 5) ---
+    {
+      peserta_id: 'KOL27-KT-001',
+      kategori_id: 'CAT_KT',
+      venue_awal_id: 'V1',
+      giliran_awal: 1,
+      masa_slot: '10:10 – 10:30 AM',
+      nama_ketua: 'Cikgu Amirul Hakim bin Salleh',
+      gambar_url: makePortraitSvg('AH', '#FACC15', '#0F172A'),
+      ahli: ['Pn. Maznah binti Idris'],
+      organisasi: 'SK Clifford, Kuala Kangsar',
+      tajuk: 'Penggunaan Teknik "Kotak Pecahan Visual" Meningkatkan Penguasaan Operasi Pecahan Murid Tahun 5',
+      butiran_led: 'Intervensi manipulatif visual berperingkat bagi menyelesaikan kekeliruan penyebut tak sama dalam Matematik.',
+      abstrak: 'Kajian tindakan ini melibatkan 28 orang murid Tahun 5 yang lemah dalam penambahan dan penolakan pecahan tak sama penyebut. Penggunaan Kotak Pecahan Visual meningkatkan skor min ujian pasca sebanyak 36.4%.',
+      persetujuan_repositari: 'AWAM',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: true,
+      venue_akhir_id: 'V6',
+      hadir_akhir: true,
+      masa_hadir_akhir: '08:50 AM',
+      tarikh_hadir_akhir: '13 Ogos 2027',
+      kaedah_hadir_akhir: 'KOD_FINALIS',
+      markah_awal_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 90.0 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 89.5 },
+        { juri_id: 'juri_3', juri: 'Juri 3 · En. Zamri', skor: 89.0 }
+      ],
+      markah_akhir_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 91.0 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 89.5 }
+      ]
+    },
+    {
+      peserta_id: 'KOL27-KT-002',
+      kategori_id: 'CAT_KT',
+      venue_awal_id: 'V1',
+      giliran_awal: 2,
+      masa_slot: '10:35 – 10:55 AM',
+      nama_ketua: 'Pn. Farah Wahida binti Zainal',
+      gambar_url: makePortraitSvg('FW', '#FACC15', '#1F2937'),
+      ahli: [],
+      organisasi: 'SMK Anderson, Ipoh',
+      tajuk: 'Kaedah "Kerangka 3-Warna" dalam Penulisan Karangan Berformat Bahasa Melayu Tingkatan 4',
+      butiran_led: 'Kod warna berstruktur bagi membantu murid membina isi, huraian dan contoh secara koheren.',
+      abstrak: 'Kajian ini meneroka keberkesanan teknik pengekodan 3 warna untuk menyusun perenggan karangan respons terbuka. Hasil analisis skrip menunjukkan peningkatan ketara dari segi pengolahan dan kematangan ayat.',
+      persetujuan_repositari: 'AWAM',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: true,
+      markah_awal_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 86.5 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 85.5 }
+      ],
+      markah_akhir_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 87.0 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 86.0 }
+      ]
+    },
+    {
+      peserta_id: 'KOL27-KT-003',
+      kategori_id: 'CAT_KT',
+      venue_awal_id: 'V2',
+      giliran_awal: 1,
+      masa_slot: '10:10 – 10:30 AM',
+      nama_ketua: 'En. Tan Boon Hock',
+      gambar_url: makePortraitSvg('TB', '#FACC15', '#172554'),
+      ahli: ['Cik Wong Mei Ling'],
+      organisasi: 'SMJK Sam Tet, Ipoh',
+      tajuk: 'Pendekatan Gamifikasi Berasaskan Maklum Balas Pantas untuk Konsep Kimia Stoikiometri',
+      butiran_led: 'Sesi kuiz berpasukan berperingkat bagi mengurangkan kebimbangan murid terhadap pengiraan mol.',
+      abstrak: 'Kajian melibatkan 34 murid Tingkatan 4 aliran Sains. Pendekatan gamifikasi berstruktur berjaya meningkatkan penglibatan aktif dalam kelas dan menurunkan kadar salah konsep pengiraan mol daripada 58% kepada 14%.',
+      persetujuan_repositari: 'TERHAD_SSO',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: true,
+      markah_awal_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 88.0 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 87.5 },
+        { juri_id: 'juri_3', juri: 'Juri 3 · En. Zamri', skor: 88.5 }
+      ],
+      markah_akhir_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 88.0 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 87.0 }
+      ]
+    },
+    {
+      peserta_id: 'KOL27-KT-004',
+      kategori_id: 'CAT_KT',
+      venue_awal_id: 'V2',
+      giliran_awal: 2,
+      masa_slot: '10:35 – 10:55 AM',
+      nama_ketua: 'Pn. Haslinda binti Harun',
+      gambar_url: makePortraitSvg('HH', '#FACC15', '#292524'),
+      ahli: [],
+      organisasi: 'SK Seri Iskandar, Perak Tengah',
+      tajuk: 'Strategi "Baca-Lakar-Cerita" dalam Meningkatkan Kefahaman Petikan Bahasa Inggeris Tahun 6',
+      butiran_led: 'Gabungan lakaran pantas 4 petak untuk membantu murid luar bandar memahami struktur naratif.',
+      abstrak: 'Strategi visual Baca-Lakar-Cerita digunakan selama 8 minggu bersama 25 murid Tahun 6. Skor kefahaman inferens meningkat sebanyak 29% dengan tahap keyakinan bertutur yang lebih tinggi.',
+      persetujuan_repositari: 'AWAM',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: false,
+      markah_awal_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 81.0 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 82.0 }
+      ],
+      markah_akhir_juri: []
+    },
+    {
+      peserta_id: 'KOL27-KT-005',
+      kategori_id: 'CAT_KT',
+      venue_awal_id: 'V3',
+      giliran_awal: 1,
+      masa_slot: '10:35 – 10:55 AM',
+      nama_ketua: 'Ustaz Khairul Anuar bin Bakar',
+      gambar_url: makePortraitSvg('KA', '#FACC15', '#14532D'),
+      ahli: [],
+      organisasi: 'SMKA Sultan Azlan Shah, Seri Iskandar',
+      tajuk: 'Kaedah "Irama & Peta Akar" dalam Penguasaan Hukum Tajwid dan Hafazan Terpilih',
+      butiran_led: 'Teknik asosiasi irama ringkas dan peta cabang hukum bagi mempercepat ingatan murid Tingkatan 2.',
+      abstrak: 'Kajian tindakan ini menilai impak kaedah Irama & Peta Akar terhadap kelancaran bacaan bertajwid 30 murid Tingkatan 2. Dapatan ujian lisan menunjukkan peningkatan ketepatan makhraj dan hukum mad.',
+      persetujuan_repositari: 'AWAM',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: true,
+      markah_awal_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 85.0 },
+        { juri_id: 'juri_3', juri: 'Juri 3 · En. Zamri', skor: 86.0 }
+      ],
+      markah_akhir_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 85.0 }
+      ]
+    },
+    {
+      peserta_id: 'KOL27-KT-006',
+      kategori_id: 'CAT_KT',
+      venue_awal_id: 'V4',
+      giliran_awal: 1,
+      masa_slot: '10:10 – 10:30 AM',
+      nama_ketua: 'Pn. Malathi a/p Krishnan',
+      gambar_url: makePortraitSvg('MK', '#FACC15', '#3B0764'),
+      ahli: ['En. Suresh a/l Velu'],
+      organisasi: 'SJKT Kampung Simee, Ipoh',
+      tajuk: 'Kit Kad Bunyi Fonik Pelbagai Deria untuk Kemahiran Membaca Awal Tahun 1',
+      butiran_led: 'Pendekatan taktil dan auditori bagi mengurangkan keciciran literasi asas pada awal persekolahan.',
+      abstrak: 'Kajian memfokuskan 18 murid Tahun 1 yang memerlukan bimbingan awal membaca. Intervensi multisensori selama 10 minggu membantu 16 daripada 18 murid melepasi tahap penguasaan minimum.',
+      persetujuan_repositari: 'AWAM',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: true,
+      markah_awal_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 87.0 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 86.5 },
+        { juri_id: 'juri_3', juri: 'Juri 3 · En. Zamri', skor: 87.5 }
+      ],
+      markah_akhir_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 89.0 },
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 87.5 }
+      ]
+    },
+    {
+      peserta_id: 'KOL27-KT-007',
+      kategori_id: 'CAT_KT',
+      venue_awal_id: 'V4',
+      giliran_awal: 2,
+      masa_slot: '10:35 – 10:55 AM',
+      nama_ketua: 'En. Mohd Ridzuan bin Daud',
+      gambar_url: makePortraitSvg('MR', '#FACC15', '#1E293B'),
+      ahli: [],
+      organisasi: 'SMK Sultan Yusuf, Batu Gajah',
+      tajuk: 'Bimbingan Rakan Sebaya Berstruktur dalam Pengaturcaraan Asas Python Tingkatan 3',
+      butiran_led: 'Model "Driver-Navigator" berpasangan bagi mengurangkan ralat sintaks dalam subjek Asas Sains Komputer.',
+      abstrak: 'Penggunaan model pengaturcaraan berpasangan berstruktur dalam kelas ASK meningkatkan keupayaan murid menyahpepijat kod kendiri dan meningkatkan keyakinan menyelesaikan tugasan projek.',
+      persetujuan_repositari: 'AWAM',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: false,
+      markah_awal_juri: [
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 80.5 },
+        { juri_id: 'juri_3', juri: 'Juri 3 · En. Zamri', skor: 79.5 }
+      ],
+      markah_akhir_juri: []
+    },
+    {
+      peserta_id: 'KOL27-KT-008',
+      kategori_id: 'CAT_KT',
+      venue_awal_id: 'V5',
+      giliran_awal: 1,
+      masa_slot: '10:10 – 10:30 AM',
+      nama_ketua: 'Pn. Nurul Izzati binti Hamid',
+      gambar_url: makePortraitSvg('NI', '#FACC15', '#18181B'),
+      ahli: ['Cik Syahirah binti Ali'],
+      organisasi: 'SK Methodist (ACS), Teluk Intan',
+      tajuk: 'Jurnal Refleksi Bergambar untuk Menangani Isu Kehadiran & Motivasi Murid Tahap 2',
+      butiran_led: 'Intervensi sokongan emosi berteraskan buku log visual mingguan bersama guru kelas dan ibu bapa.',
+      abstrak: 'Kajian tindakan berfokuskan kesejahteraan murid ini menunjukkan peningkatan purata kehadiran murid sasaran daripada 71% kepada 93% dalam tempoh satu penggal.',
+      persetujuan_repositari: 'TERHAD_SSO',
+      status_semakan: 'DILULUSKAN',
+      layak_akhir: false,
+      markah_awal_juri: [
+        { juri_id: 'ketua_juri', juri: 'Ketua Juri · Dr. Razak', skor: 83.0 },
+        { juri_id: 'juri_3', juri: 'Juri 3 · En. Zamri', skor: 84.0 }
+      ],
+      markah_akhir_juri: []
+    },
+    {
+      peserta_id: 'KOL27-KT-009',
+      kategori_id: 'CAT_KT',
+      venue_awal_id: 'V5',
+      giliran_awal: 2,
+      masa_slot: '10:35 – 10:55 AM',
+      nama_ketua: 'En. Wan Azhar bin Wan Chik',
+      gambar_url: makePortraitSvg('WA', '#FACC15', '#0C4A6E'),
+      ahli: [],
+      organisasi: 'SMK Pangkor, Manjung',
+      tajuk: 'Pembelajaran Berasaskan Projek Komuniti Pulau dalam Mata Pelajaran Geografi Tingkatan 3',
+      butiran_led: 'Pemetaan ekosistem pesisir Pulau Pangkor bersama komuniti nelayan bagi pemerkasaan KBAT Geografi.',
+      abstrak: 'Pelibatan murid dalam projek lapangan komuniti berjaya meningkatkan penguasaan kemahiran mentafsir data geografi dan kesedaran kelestarian alam sekitar tempatan.',
+      persetujuan_repositari: 'AWAM',
+      status_semakan: 'PERLU_KEMASKINI',
+      catatan_status: 'Sila muat naik semula Kertas Kerja PDF (lampiran jadual dapatan tidak jelas) dan pastikan abstrak tidak melebihi 300 patah perkataan.',
+      status_dikemaskini_oleh: 'Prof. Madya Dr. Razak bin Mansor (Ketua Juri)',
+      status_dikemaskini_masa: '12 Ogos 2027 · 09:30 AM',
+      layak_akhir: false,
+      markah_awal_juri: [
+        { juri_id: 'juri_2', juri: 'Juri 2 · Dr. Suraya', skor: 82.0 }
+      ],
+      markah_akhir_juri: []
+    }
+  ],
+
+  // Config_Rubrik (Dinamik Mengikut Kategori & Pusingan)
+  rubrik: {
+    CAT_IN: {
+      AWAL: [
+        { id: 'R_IN_A1', nama: 'Keaslian & Kreativiti Idea Inovasi', skala: '1-3: Asas | 4-6: Baik | 7-8: Tinggi | 9-10: Luar Biasa', maks: 10, berat: 25 },
+        { id: 'R_IN_A2', nama: 'Kebolehgunaan & Kesignifikanan dalam Pendidikan', skala: 'Sejauh mana inovasi menyelesaikan masalah sebenar PdP/pengurusan', maks: 10, berat: 25 },
+        { id: 'R_IN_A3', nama: 'Impak & Bukti Keberkesanan (Data Rintis)', skala: 'Kualiti data peningkatan prestasi, penjimatan masa/kos', maks: 10, berat: 25 },
+        { id: 'R_IN_A4', nama: 'Potensi Replikasi & Kelestarian', skala: 'Mudah diadaptasi oleh sekolah/institusi lain di Perak', maks: 10, berat: 15 },
+        { id: 'R_IN_A5', nama: 'Kualiti Dokumentasi & Penyampaian', skala: 'Kejelasan laporan, slaid, demonstrasi & pengurusan masa', maks: 10, berat: 10 }
+      ],
+      AKHIR: [
+        { id: 'R_IN_F1', nama: 'Demonstrasi Langsung & Kematangan Prototaip', skala: 'Keberkesanan demo sebenar di pentas Dewan Besar', maks: 10, berat: 30 },
+        { id: 'R_IN_F2', nama: 'Nilai Komersial / Skalabiliti Peringkat Negeri & Kebangsaan', skala: 'Keupayaan diperluas dengan impak meluas', maks: 10, berat: 25 },
+        { id: 'R_IN_F3', nama: 'Penguasaan Sesi Soal Jawab & Hujah Panel Juri', skala: 'Ketepatan hujah berasaskan bukti & refleksi kritis', maks: 10, berat: 25 },
+        { id: 'R_IN_F4', nama: 'Karisma Pembentangan & Impak Visual Pentas', skala: 'Komunikasi eksekutif & keyakinan pembentang', maks: 10, berat: 20 }
+      ]
+    },
+    CAT_KT: {
+      AWAL: [
+        { id: 'R_KT_A1', nama: 'Kejelasan Fokus Kajian & Refleksi PdP Lalu', skala: 'Ketepatan mengenal pasti isu sebenar bilik darjah', maks: 10, berat: 20 },
+        { id: 'R_KT_A2', nama: 'Kesepaduan Metodologi & Reka Bentuk Intervensi', skala: 'Kesesuaian instrumen, sampel & pelan tindakan', maks: 10, berat: 25 },
+        { id: 'R_KT_A3', nama: 'Analisis Data & Dapatan Kajian', skala: 'Ketepatan triangulasi data kualitatif/kuantitatif', maks: 10, berat: 25 },
+        { id: 'R_KT_A4', nama: 'Refleksi Selepas Kajian & Cadangan Seterusnya', skala: 'Kedalaman refleksi profesionalisme guru', maks: 10, berat: 15 },
+        { id: 'R_KT_A5', nama: 'Gaya Penulisan Akademik & Pembentangan', skala: 'Struktur kertas kerja, rujukan & kelancaran bentang', maks: 10, berat: 15 }
+      ],
+      AKHIR: [
+        { id: 'R_KT_F1', nama: 'Kejelasan Impak Intervensi Terhadap Murid', skala: 'Pembuktian perubahan nyata amalan PdP & pencapaian murid', maks: 10, berat: 35 },
+        { id: 'R_KT_F2', nama: 'Ketajaman Hujah & Pertahanan Metodologi (Q&A)', skala: 'Keupayaan menjawab soalan kritis panel juri akhir', maks: 10, berat: 35 },
+        { id: 'R_KT_F3', nama: 'Kebolehpindahan Amalan Terbaik ke Sekolah Lain', skala: 'Nilai perkongsian kepada komuniti pendidik Perak', maks: 10, berat: 30 }
+      ]
+    }
+  },
+
+  // Kehadiran_Venue (Rekod Sedia e-Sijil Satu Malaysia — Melalui Popup Kehadiran)
+  kehadiranVenue: [
+    { id: 'HDR-001', visitor_id: 'VIS-001', masa: '10:08 AM', venue_id: 'V6', nama: 'Cikgu Norhafizah binti Omar', kategori: 'Guru / Warga Sekolah', kod_org: 'ABA8203', organisasi: 'SEKOLAH KEBANGSAAN BOTA KANAN', daerah: 'PERAK TENGAH', negeri: 'PERAK', email: 'norhafizah@moe-dl.edu.my' },
+    { id: 'HDR-002', visitor_id: 'VIS-002', masa: '10:12 AM', venue_id: 'V6', nama: 'En. Azman bin Hashim', kategori: 'Pegawai PPD', kod_org: 'PPD', organisasi: 'PPD PERAK TENGAH', daerah: 'PERAK TENGAH', negeri: 'PERAK', email: 'azman.ppd@moe-dl.edu.my' },
+    { id: 'HDR-003', visitor_id: 'VIS-003', masa: '10:15 AM', venue_id: 'V1', nama: 'Pn. Zuraidah binti Salleh', kategori: 'Pegawai JPN', kod_org: 'JPN SELANGOR', organisasi: 'JABATAN PENDIDIKAN NEGERI SELANGOR', daerah: '—', negeri: 'SELANGOR', email: 'zuraidah.jpn@moe-dl.edu.my' },
+    { id: 'HDR-004', visitor_id: 'VIS-004', masa: '10:18 AM', venue_id: 'V2', nama: 'En. Ravi a/l Chandran', kategori: 'Orang Awam / Ibu Bapa', kod_org: '', organisasi: '', daerah: 'KINTA UTARA', negeri: 'PERAK', email: 'ravi.c@gmail.com' }
+  ],
+
+  // Repositari_Index (Arkib Lintas Tahun 2026 & 2027)
+  repositari: [
+    {
+      repo_id: 'REP-2027-001',
+      tahun: 2027,
+      kategori: 'Inovasi Pendidikan',
+      tajuk: 'Kit IoT "PerakSmartLab": Pengesanan Eksperimen Sains Berbantukan AI',
+      penulis: 'Ts. Pn. Aisyah binti Rahman',
+      organisasi: 'SMK Raja Permaisuri Bainun, Ipoh',
+      kata_kunci: ['IoT', 'STEM', 'AI', 'Makmal Sains'],
+      abstrak: 'Kit penderia mikro-pengawal berkos rendah bersepadu papan pemuka web analitik AI bagi meningkatkan ketepatan eksperimen Sains Tingkatan 4 sebanyak 41%.',
+      tahap_akses: 'TERHAD_SSO',
+      lihat: 142,
+      muat_turun: 38
+    },
+    {
+      repo_id: 'REP-2027-002',
+      tahun: 2027,
+      kategori: 'Inovasi Pendidikan',
+      tajuk: 'Papan Permainan Hibrid AR "Jejak Kalumpang" untuk Literasi & Numerasi',
+      penulis: 'En. Muhammad Syafiq bin Rosli',
+      organisasi: 'SK Seri Ampang, Ipoh',
+      kata_kunci: ['AR', 'Pemulihan', 'Literasi', 'Warisan Perak'],
+      abstrak: 'Bahan bantu mengajar hibrid menggabungkan kad fizikal bermotif Bunga Kalumpang dan imbasan AR luar talian untuk murid pemulihan Tahap 1.',
+      tahap_akses: 'AWAM',
+      lihat: 218,
+      muat_turun: 94
+    },
+    {
+      repo_id: 'REP-2027-003',
+      tahun: 2027,
+      kategori: 'Kajian Tindakan',
+      tajuk: 'Penggunaan Teknik "Kotak Pecahan Visual" Meningkatkan Operasi Pecahan Tahun 5',
+      penulis: 'Cikgu Amirul Hakim bin Salleh',
+      organisasi: 'SK Clifford, Kuala Kangsar',
+      kata_kunci: ['Matematik', 'Pecahan', 'Visual', 'Tahun 5'],
+      abstrak: 'Intervensi manipulatif visual berperingkat melibatkan 28 murid Tahun 5 yang berjaya meningkatkan skor min ujian pasca sebanyak 36.4%.',
+      tahap_akses: 'AWAM',
+      lihat: 176,
+      muat_turun: 71
+    },
+    {
+      repo_id: 'REP-2027-004',
+      tahun: 2027,
+      kategori: 'Inovasi Pendidikan',
+      tajuk: 'Simulator Litar Pneumatik Interaktif Berasaskan Web untuk TVET',
+      penulis: 'Dr. Kavitha a/p Subramaniam',
+      organisasi: 'Kolej Vokasional Kuala Kangsar',
+      kata_kunci: ['TVET', 'Pneumatik', 'Simulator', 'Embargo Paten'],
+      abstrak: 'Simulator pelayar web untuk latihan reka bentuk dan pengesanan kerosakan litar pneumatik tanpa memerlukan perkakasan bengkel tambahan.',
+      tahap_akses: 'DALAMAN',
+      lihat: 24,
+      muat_turun: 5
+    },
+    {
+      repo_id: 'REP-2026-014',
+      tahun: 2026,
+      kategori: 'Kajian Tindakan',
+      tajuk: 'Model "Tulis-Semak-Kongsi" Menggunakan Google Docs untuk Karangan Bahasa Melayu',
+      penulis: 'Pn. Rohayu binti Mat Noor',
+      organisasi: 'SMK Sultan Idris Shah II, Gerik',
+      kata_kunci: ['Bahasa Melayu', 'Kolaboratif', 'Google Docs', 'Arkib 2026'],
+      abstrak: 'Kajian tindakan arkib Edisi 2026 yang memanfaatkan komen masa nyata Google Docs untuk bimbingan penulisan karangan murid luar bandar.',
+      tahap_akses: 'AWAM',
+      lihat: 412,
+      muat_turun: 189
+    },
+    {
+      repo_id: 'REP-2026-021',
+      tahun: 2026,
+      kategori: 'Inovasi Pendidikan',
+      tajuk: 'e-Sifir Interaktif Suara untuk Murid Berkeperluan Pendidikan Khas (MBPK)',
+      penulis: 'En. Azrul Nizam bin Wahab',
+      organisasi: 'SK Pendidikan Khas Ipoh',
+      kata_kunci: ['MBPK', 'Pendidikan Khas', 'Audio', 'Arkib 2026'],
+      abstrak: 'Inovasi pemenang pingat emas Edisi 2026 menggunakan panduan suara dan kod warna berkontras tinggi bagi penguasaan sifir asas MBPK.',
+      tahap_akses: 'TERHAD_SSO',
+      lihat: 305,
+      muat_turun: 112
+    }
+  ],
+
+  // News_Harian (Publisiti Teams)
+  news: [
+    {
+      news_id: 'NWS-2027-001',
+      tarikh: '12 Ogos 2027 · 09:45 AM',
+      kategori: 'TERKINI',
+      tajuk: 'Tirai Kolokium XXXXX Dibuka Rasmi di Dewan Besar Perak Tengah',
+      ringkasan: 'Lebih 450 pendidik, pembentang dan panel juri berhimpun secara fizikal serta dalam talian merentasi 6 venue YouTube Live serentak.',
+      kandungan: 'Majlis perasmian anjuran Sektor Sumber Teknologi Pendidikan, Jabatan Pendidikan Negeri Perak yang dikuasakan oleh Pejabat Pendidikan Negeri Perak Daerah Perak Tengah berlangsung penuh gilang-gemilang pagi ini di Dewan Besar. Semua 6 venue kini boleh diikuti melalui pautan Live Kolokium selepas daftar kehadiran ringkas.',
+      penulis: 'Pn. Nurul Huda (Unit Publisiti)',
+      papar_ticker_led: true,
+      pinned: true,
+      warna_kad: 'from-neutral-900 to-neutral-800'
+    },
+    {
+      news_id: 'NWS-2027-002',
+      tarikh: '12 Ogos 2027 · 10:15 AM',
+      kategori: 'PENGUMUMAN',
+      tajuk: 'Peringatan Pusingan Akhir: 50% Markah Awal + 50% Markah Pusingan Akhir',
+      ringkasan: 'Senarai rasmi Top-K Finalis bagi setiap kategori akan diumumkan jam 2:00 petang selepas semakan kemajuan oleh Ketua Juri.',
+      kandungan: 'Semua pembentang diingatkan agar memantau paparan Live Dashboard untuk giliran pembentangan dan aturcara semasa venue. Finalis terbaik bagi setiap kategori akan melangkah ke Pusingan Akhir di Dewan Besar dengan pengiraan 50% markah Pusingan Awal dan 50% markah Pusingan Akhir.',
+      penulis: 'Urusetia Induk & Publisiti',
+      papar_ticker_led: true,
+      pinned: false,
+      warna_kad: 'from-amber-700 to-yellow-600'
+    },
+    {
+      news_id: 'NWS-2027-003',
+      tarikh: '12 Ogos 2027 · 10:20 AM',
+      kategori: 'SOROTAN FOTO',
+      tajuk: 'Sambutan Hangat Pembentangan Inovasi & Kajian Tindakan di Venue 1 hingga 6',
+      ringkasan: 'Pembentangan kit IoT PerakSmartLab dan teknik visual Matematik mencuri tumpuan penonton YouTube Live seluruh Perak.',
+      kandungan: 'Unit Publisiti merakamkan suasana dinamik sepanjang sesi pertama. Penonton dari seluruh daerah di Perak mendaftar kehadiran dan mengikuti pembentangan menerusi Live Kolokium.',
+      penulis: 'Tim Fotografi Unit Publisiti',
+      papar_ticker_led: true,
+      pinned: false,
+      warna_kad: 'from-slate-800 to-neutral-900'
+    }
+  ],
+
+  // Config_Pegawai (Untuk Eskalasi ChatBot Kolokium)
+  pegawai: [
+    {
+      pegawai_id: 'PEG-01',
+      skop: 'Pendaftaran, Ahli Kumpulan & Muat Naik Bahan',
+      nama: 'Pn. Siti Aminah binti Musa',
+      jawatan: 'Ketua Urusetia Pendaftaran',
+      email: 'pendaftaran.kolokium@moe-dl.edu.my',
+      whatsapp: '60125550101'
+    },
+    {
+      pegawai_id: 'PEG-02',
+      skop: 'Penjurian, Rubrik & Pusingan Akhir',
+      nama: 'Prof. Madya Dr. Razak bin Mansor',
+      jawatan: 'Ketua Juri & Penyelaras Moderasi',
+      email: 'dr.razak.ketuajuri@gmail.com',
+      whatsapp: '60125550102'
+    },
+    {
+      pegawai_id: 'PEG-03',
+      skop: 'Teknikal YouTube Live (Unlisted), Live Kolokium & Venue',
+      nama: 'En. Firdaus bin Azman',
+      jawatan: 'Ketua Teknikal & Penyiaran Venue (SSTP Perak)',
+      email: 'firdaus.venue6@moe-dl.edu.my',
+      whatsapp: '60125550103'
+    },
+    {
+      pegawai_id: 'PEG-04',
+      skop: 'Surat Rasmi, Kewangan, Sijil & Pertanyaan Umum',
+      nama: 'Tn. Hj. Zulkifli bin Othman',
+      jawatan: 'Setiausaha Induk (PPD Perak Tengah)',
+      email: 'admin.kolokium@moe-dl.edu.my',
+      whatsapp: '60125550104'
+    }
+  ],
+
+  // Keputusan_Rasmi (Rantaian Pengesahan Ketua Juri -> Serahan Ketua Urusetia -> Cetakan MC)
+  keputusanRasmi: {
+    CAT_IN: {
+      status: 'PERLU_SAH_KETUA_JURI', // 'MENUNGGU_JURI' | 'PERLU_SAH_KETUA_JURI' | 'DISERAH_KEPADA_URUSETIA' | 'DICETAK_MC'
+      no_rujukan: 'KEP-KOL27-IN-01',
+      disahkan_oleh: '',
+      masa_disahkan: '',
+      catatan_ketua_juri: '',
+      diserahkan_mc_oleh: '',
+      masa_cetak_mc: '',
+      bil_cetak: 0
+    },
+    CAT_KT: {
+      status: 'DISERAH_KEPADA_URUSETIA',
+      no_rujukan: 'KEP-KOL27-KT-01',
+      disahkan_oleh: 'Prof. Madya Dr. Razak bin Mansor (Ketua Juri)',
+      masa_disahkan: '13 Ogos 2027 · 02:35 PTG',
+      catatan_ketua_juri: 'Semua markah Pusingan Awal (50%) & Pusingan Akhir (50%) bagi 5 finalis Kajian Tindakan telah disemak, ditentusahkan dan disahkan muktamad untuk diserahkan kepada Ketua Urusetia.',
+      diserahkan_mc_oleh: '',
+      masa_cetak_mc: '',
+      bil_cetak: 0
+    },
+    CAT_AT: {
+      status: 'MENUNGGU_JURI',
+      no_rujukan: 'KEP-KOL27-AT-01',
+      disahkan_oleh: '',
+      masa_disahkan: '',
+      catatan_ketua_juri: '',
+      diserahkan_mc_oleh: '',
+      masa_cetak_mc: '',
+      bil_cetak: 0
+    }
+  },
+
+  // Audit_Log (Rekod Tindakan Sensitif Sistem)
+  auditLogs: [
+    {
+      log_id: 'LOG-001',
+      masa: '09:05 AM',
+      actor: 'admin.kolokium@moe-dl.edu.my',
+      modul: 'SUPER_ADMIN',
+      tindakan: 'LANTIK_PANEL_JURI',
+      butiran: 'Melantik Ketua Juri (Dr. Razak), Juri 2 (Dr. Suraya) & Juri 3 (En. Zamri).'
+    },
+    {
+      log_id: 'LOG-002',
+      masa: '09:18 AM',
+      actor: 'admin.kolokium@moe-dl.edu.my',
+      modul: 'SUPER_ADMIN',
+      tindakan: 'DAFTAR_URUSETIA',
+      butiran: 'Mendaftar En. Firdaus bin Azman sebagai Urusetia Venue 6 (Dewan Besar).'
+    },
+    {
+      log_id: 'LOG-003',
+      masa: '09:45 AM',
+      actor: 'publisiti.kolokium@gmail.com',
+      modul: 'PUBLISITI',
+      tindakan: 'TERBIT_NEWS',
+      butiran: 'Menerbitkan berita NWS-2027-001 dengan suapan aktif ke News Ticker LED.'
+    }
+  ]
+};
