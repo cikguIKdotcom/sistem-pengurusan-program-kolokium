@@ -5,6 +5,7 @@ Sistem pengurusan kolokium pendidikan berpusat, modular dan boleh guna semula se
 - **Anjuran:** Sektor Sumber Teknologi Pendidikan (SSTP), Jabatan Pendidikan Negeri Perak *(boleh dikonfigurasi mengikut edisi/tahun)*
 - **Dikuasakan oleh:** Pejabat Pendidikan Negeri Perak Daerah Perak Tengah *(boleh dikonfigurasi)*
 - **Tema Identiti:** Profesional Pendidikan · Motif **Bunga Kalumpang Negeri Perak** · Palet **Bendera Negeri Perak** (Putih · Kuning · Hitam)
+- **Demo Interaktif Langsung (GitHub Pages):** https://cikguikdotcom.github.io/sistem-pengurusan-program-kolokium/
 
 ## Kandungan Repositori
 
