@@ -406,7 +406,7 @@ function formatNowTime() {
   return new Date().toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', hour12: true });
 }
 
-const STATE_STORAGE_KEY = 'kolokium_perak_state_v1';
+const STATE_STORAGE_KEY = 'kolokium_perak_state_v2';
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -922,7 +922,9 @@ function switchSsoProfile(profileId) {
   if (role === 'JURI') {
     ui.currentPage = 'penjurian';
     ui.juriTab = 'nilai';
-    if (user.assignedPusingan && user.assignedPusingan.length === 1) {
+    if (!isUserFinalistJudge(user)) {
+      ui.juriPusingan = 'AWAL';
+    } else if (user.assignedPusingan && user.assignedPusingan.length === 1) {
       ui.juriPusingan = user.assignedPusingan[0];
     }
   } else if (role === 'KETUA_JURI') {
@@ -1661,6 +1663,10 @@ function renderDaftar() {
             </div>
             ${isPesertaFinalist(semakPeserta) ? `
               <button onclick="openFinalistSlipModal('${semakPeserta.peserta_id}')" class="px-4 py-2 rounded-lg bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold">★ Lihat / Cetak Slip QR Finalis</button>
+            ` : !isKategoriFinalisConfirmed(semakPeserta.kategori_id) ? `
+              <div class="p-2.5 rounded-lg bg-white border border-amber-300 text-[11px] text-amber-950 font-semibold">
+                ⏳ Keputusan Finalis Pusingan Awal bagi kategori <strong>${esc(getKategori(semakPeserta.kategori_id).nama)}</strong> masih belum mendapat pengesahan rasmi Ketua Juri. Slip QR Finalis hanya dijana selepas disahkan.
+              </div>
             ` : `
               <div class="text-[11px] text-slate-600 font-semibold">Slip QR &amp; Pas Finalis hanya akan dijana sekiranya penyertaan layak ke Pusingan Akhir.</div>
             `}
@@ -1674,13 +1680,34 @@ function renderDaftar() {
 }
 
 function renderFinalistCheckinTab() {
-  const allFinalis = state.peserta.filter(p => p.layak_akhir);
+  const allFinalis = state.peserta.filter(p => isPesertaFinalist(p));
   const hadirList = allFinalis.filter(p => p.hadir_akhir);
-  const belumList = allFinalis.filter(p => !p.hadir_akhir);
+  const laporDiriList = allFinalis.filter(p => !p.hadir_akhir && p.lapor_diri_akhir);
+  const belumList = allFinalis.filter(p => !p.hadir_akhir && !p.lapor_diri_akhir);
+  const activeKats = state.kategori.filter(k => state.peserta.some(p => p.kategori_id === k.kategori_id));
+  const unconfirmedKats = activeKats.filter(k => !isKategoriFinalisConfirmed(k.kategori_id));
   const v6 = state.venues.find(v => v.isDewanBesar) || state.venues[0];
   const demoCode = v6?.kod_finalis_hari_ini || 'FIN-V6-27';
 
   return `
+  <div class="space-y-4">
+    <!-- Status Pengesahan Keputusan Finalis Ikut Kategori -->
+    <div class="academic-card p-4 bg-[#F8F7F4] flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="font-heading font-bold text-[#111318]">Status Pengesahan Finalis (Oleh Ketua Juri):</div>
+      <div class="flex flex-wrap gap-1.5">
+        ${activeKats.map(k => {
+          const ok = isKategoriFinalisConfirmed(k.kategori_id);
+          return `<span class="px-2.5 py-1 rounded-full font-bold text-[11px] border ${ok ? 'bg-emerald-100 text-emerald-900 border-emerald-300' : 'bg-amber-100 text-amber-950 border-amber-300'}">${ok ? '✔' : '⏳'} ${esc(k.nama)} (${ok ? 'Disahkan · Buka Lapor Diri' : 'Belum Keputusan Finalis'})</span>`;
+        }).join('')}
+      </div>
+    </div>
+
+    ${unconfirmedKats.length ? `
+      <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950">
+        ⏳ <strong>Nota:</strong> Kategori <strong>${unconfirmedKats.map(k => esc(k.nama)).join(', ')}</strong> masih belum mendapat keputusan rasmi finalis daripada Ketua Juri. Daftar kehadiran finalis bagi kategori tersebut hanya akan dibuka selepas pengesahan Ketua Juri.
+      </div>
+    ` : ''}
+
   <div class="grid lg:grid-cols-12 gap-6">
     <!-- Borang Pengesahan Kehadiran Finalis (Hari Kejadian) -->
     <form onsubmit="handleFinalistCheckinSubmit(event)" class="lg:col-span-6 academic-card overflow-hidden h-fit">
@@ -1690,51 +1717,61 @@ function renderFinalistCheckinTab() {
           ${KALUMPANG_SVG(30, '#FACC15')}
           <div>
             <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Pusingan Akhir · Tarikh Hari Kejadian: ${esc(state.edisiAktif.tarikh_hari_akhir || '13 Ogos 2027')}</div>
-            <h3 class="font-heading font-extrabold text-base">Daftar &amp; Sahkan Kehadiran Finalis</h3>
+            <h3 class="font-heading font-extrabold text-base">Daftar Lapor Diri Kehadiran Finalis</h3>
           </div>
         </div>
-        <span class="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-[10px] font-bold">KAUNTER DIBUKA</span>
+        <span class="px-2.5 py-1 rounded-full ${allFinalis.length ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300' : 'bg-amber-500/20 border border-amber-400/50 text-amber-200'} text-[10px] font-bold">
+          ${allFinalis.length ? 'KAUNTER DIBUKA' : 'MENUNGGU KEPUTUSAN'}
+        </span>
       </div>
 
       <div class="p-5 space-y-4">
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Khusus untuk peserta yang <strong>layak ke Pusingan Akhir</strong>. Masukkan <strong>ID Peserta Finalis</strong> anda dan <strong>Kod Kehadiran Venue Hari Kejadian</strong> (dipaparkan di kaunter venue). Sebaik disahkan, nama anda akan <strong>terus muncul dalam senarai Urusetia Venue</strong> untuk giliran pembentangan.
-        </p>
+        ${allFinalis.length ? `
+          <p class="text-xs text-slate-600 leading-relaxed">
+            Khusus untuk <strong>Finalis yang telah disahkan oleh Ketua Juri</strong>. Masukkan <strong>ID Peserta Finalis</strong> dan <strong>Kod Kehadiran Venue Hari Kejadian</strong> untuk melapor diri. Rekod lapor diri anda akan terus naik ke kaunter <strong>Urusetia Venue</strong> — sebaik Urusetia Venue mengesahkan kehadiran anda, barulah borang penjurian finalis dibuka kepada panel Juri Finalis.
+          </p>
 
-        <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">1. ID Peserta Finalis *</label>
-          <input id="fin-peserta-id" required type="text" placeholder="Contoh: KOL27-IN-002 atau KOL27-KT-002" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono-code text-sm uppercase focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-[#111318]" />
-          ${belumList.length ? `
-            <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span class="text-slate-500">Cuba klik ID finalis belum hadir:</span>
-              ${belumList.slice(0, 4).map(p => `
-                <button type="button" onclick="document.getElementById('fin-peserta-id').value='${p.peserta_id}'; document.getElementById('fin-venue-kod').value='${esc(demoCode)}';"
-                  class="px-2 py-0.5 rounded bg-amber-50 hover:bg-amber-100 border border-amber-300 font-mono-code font-bold text-amber-950 transition">
-                  ${esc(p.peserta_id)}
-                </button>
-              `).join('')}
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">1. ID Peserta Finalis (Disahkan Ketua Juri) *</label>
+            <input id="fin-peserta-id" required type="text" placeholder="Contoh: ${esc(belumList[0]?.peserta_id || allFinalis[0]?.peserta_id || 'KOL27-IN-003')}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono-code text-sm uppercase focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-[#111318]" />
+            ${belumList.length ? `
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span class="text-slate-500">Cuba klik ID finalis belum lapor diri:</span>
+                ${belumList.slice(0, 4).map(p => `
+                  <button type="button" onclick="document.getElementById('fin-peserta-id').value='${p.peserta_id}'; document.getElementById('fin-venue-kod').value='${esc(demoCode)}';"
+                    class="px-2 py-0.5 rounded bg-amber-50 hover:bg-amber-100 border border-amber-300 font-mono-code font-bold text-amber-950 transition">
+                    ${esc(p.peserta_id)}
+                  </button>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">2. Venue Pusingan Akhir *</label>
+              <select id="fin-venue-id" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                ${state.venues.map(v => `<option value="${v.venue_id}" ${v.venue_id === 'V6' ? 'selected' : ''}>${esc(v.kod)} — ${esc(v.lokasi)}</option>`).join('')}
+              </select>
             </div>
-          ` : ''}
-        </div>
-
-        <div class="grid sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">2. Venue Pusingan Akhir *</label>
-            <select id="fin-venue-id" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
-              ${state.venues.map(v => `<option value="${v.venue_id}" ${v.venue_id === 'V6' ? 'selected' : ''}>${esc(v.kod)} — ${esc(v.lokasi)}</option>`).join('')}
-            </select>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">3. Kod Kehadiran Venue (Hari Ini) *</label>
+              <input id="fin-venue-kod" required type="text" placeholder="Cth: ${esc(demoCode)}" class="w-full px-3 py-2.5 rounded-xl border-2 border-[#111318] font-mono-code text-sm font-bold uppercase focus:outline-none focus:ring-2 focus:ring-amber-400" />
+              <div class="text-[10px] text-slate-500 mt-1">Kod demo kaunter Dewan Besar (V6): <strong class="font-mono-code text-[#A16207]">${esc(demoCode)}</strong></div>
+            </div>
           </div>
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">3. Kod Kehadiran Venue (Hari Ini) *</label>
-            <input id="fin-venue-kod" required type="text" placeholder="Cth: ${esc(demoCode)}" class="w-full px-3 py-2.5 rounded-xl border-2 border-[#111318] font-mono-code text-sm font-bold uppercase focus:outline-none focus:ring-2 focus:ring-amber-400" />
-            <div class="text-[10px] text-slate-500 mt-1">Kod demo kaunter Dewan Besar (V6): <strong class="font-mono-code text-[#A16207]">${esc(demoCode)}</strong></div>
-          </div>
-        </div>
 
-        <button type="submit" class="w-full py-3 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2">
-          <i data-lucide="badge-check" class="w-4 h-4"></i>
-          <span>Sahkan Kehadiran Finalis Sekarang</span>
-        </button>
+          <button type="submit" class="w-full py-3 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2">
+            <i data-lucide="badge-check" class="w-4 h-4"></i>
+            <span>Hantar Lapor Diri ke Urusetia Venue</span>
+          </button>
+        ` : `
+          <div class="p-6 rounded-xl bg-amber-50 border-2 border-amber-300 text-center space-y-2">
+            <div class="text-2xl">⏳</div>
+            <div class="font-heading font-extrabold text-sm text-[#111318]">Masih Belum Mendapat Keputusan Finalis</div>
+            <p class="text-xs text-slate-600">Tiada kategori yang telah disahkan senarai finalisnya oleh Ketua Juri setakat ini. Borang daftar kehadiran finalis akan dibuka sebaik sahaja Ketua Juri mengesahkan senarai finalis.</p>
+          </div>
+        `}
       </div>
     </form>
 
@@ -1742,14 +1779,14 @@ function renderFinalistCheckinTab() {
     <div class="lg:col-span-6 academic-card overflow-hidden flex flex-col">
       <div class="px-5 py-4 bg-[#111318] text-white flex items-center justify-between gap-2">
         <div>
-          <h3 class="font-heading font-bold text-sm">Status Lapor Diri Finalis (${hadirList.length} / ${allFinalis.length} Hadir)</h3>
-          <p class="text-[11px] text-slate-300">Disegerakkan secara langsung ke senarai Panel Urusetia Venue.</p>
+          <h3 class="font-heading font-bold text-sm">Status Kehadiran Finalis Disahkan (${hadirList.length} Disahkan · ${laporDiriList.length} Lapor Diri / ${allFinalis.length})</h3>
+          <p class="text-[11px] text-slate-300">Hanya finalis daripada kategori yang telah disahkan Ketua Juri dipaparkan.</p>
         </div>
         <span class="font-mono-code text-xs px-2.5 py-1 rounded bg-amber-400 text-[#111318] font-extrabold">${esc(state.edisiAktif.tarikh_hari_akhir || '13 Ogos 2027')}</span>
       </div>
       <div class="divide-y divide-slate-100 max-h-[430px] overflow-y-auto">
-        ${allFinalis.map(p => `
-          <div class="p-3.5 flex items-center justify-between gap-3 ${p.hadir_akhir ? 'bg-emerald-50/50' : 'bg-white'}">
+        ${allFinalis.length ? allFinalis.map(p => `
+          <div class="p-3.5 flex items-center justify-between gap-3 ${p.hadir_akhir ? 'bg-emerald-50/50' : p.lapor_diri_akhir ? 'bg-amber-50/60' : 'bg-white'}">
             <div class="flex items-center gap-3 min-w-0">
               ${getAvatarHtml(p, 'w-10 h-10')}
               <div class="min-w-0">
@@ -1763,13 +1800,18 @@ function renderFinalistCheckinTab() {
             </div>
             <div class="text-right shrink-0">
               ${p.hadir_akhir
-                ? `<span class="inline-block px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">✔ HADIR · ${esc(p.masa_hadir_akhir)}</span>`
-                : `<span class="inline-block px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">⏳ Belum Tiba</span>`}
+                ? `<span class="inline-block px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">✔ DISAHKAN URUSETIA · ${esc(p.masa_hadir_akhir)}</span>`
+                : p.lapor_diri_akhir
+                  ? `<span class="inline-block px-2.5 py-1 rounded-full bg-sky-100 text-sky-900 border border-sky-300 text-[10px] font-extrabold">📋 Lapor Diri (${esc(p.masa_lapor_diri || '')}) · Tunggu Urusetia</span>`
+                  : `<span class="inline-block px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">⏳ Belum Tiba</span>`}
             </div>
           </div>
-        `).join('')}
+        `).join('') : `
+          <div class="p-8 text-center text-xs text-slate-500">⏳ Masih belum ada keputusan finalis yang disahkan oleh Ketua Juri.</div>
+        `}
       </div>
     </div>
+  </div>
   </div>`;
 }
 
@@ -1784,8 +1826,12 @@ function handleFinalistCheckinSubmit(e) {
     showToast(`ID Peserta "${pid}" tidak ditemui dalam rekod sistem.`, 'error');
     return;
   }
-  if (!p.layak_akhir) {
-    showToast(`Maaf, ${p.nama_ketua} (${pid}) tidak tersenarai sebagai Finalis Pusingan Akhir.`, 'warn');
+  if (!isKategoriFinalisConfirmed(p.kategori_id)) {
+    showToast(`⏳ Keputusan finalis bagi kategori "${getKategori(p.kategori_id).nama}" masih belum mendapat pengesahan rasmi Ketua Juri.`, 'warn');
+    return;
+  }
+  if (!isPesertaFinalist(p)) {
+    showToast(`Maaf, ${p.nama_ketua} (${pid}) tidak tersenarai sebagai Finalis Pusingan Akhir yang disahkan.`, 'warn');
     return;
   }
 
@@ -1796,58 +1842,99 @@ function handleFinalistCheckinSubmit(e) {
     return;
   }
   if (p.hadir_akhir) {
-    showToast(`${p.nama_ketua} (${pid}) telah pun disahkan hadir pada ${p.masa_hadir_akhir}.`, 'warn');
+    showToast(`${p.nama_ketua} (${pid}) telah pun disahkan hadir oleh Urusetia Venue pada ${p.masa_hadir_akhir}.`, 'warn');
+    return;
+  }
+  if (p.lapor_diri_akhir) {
+    showToast(`${p.nama_ketua} (${pid}) sudah melapor diri pada ${p.masa_lapor_diri}. Sila tunggu pengesahan Urusetia Venue di kaunter.`, 'warn');
     return;
   }
 
-  confirmFinalistPresence(p.peserta_id, venueId, 'KOD_FINALIS');
+  registerFinalistSelfArrival(p.peserta_id, venueId);
+}
+
+function registerFinalistSelfArrival(pesertaId, venueId) {
+  const p = getPeserta(pesertaId);
+  const v = getVenue(venueId);
+  if (!p || !v) return;
+  p.lapor_diri_akhir = true;
+  p.venue_akhir_id = venueId;
+  p.masa_lapor_diri = formatNowTime();
+  p.tarikh_hadir_akhir = state.edisiAktif.tarikh_hari_akhir || `13 Ogos ${state.edisiAktif.tahun}`;
+  recordAudit('KEHADIRAN_FINALIS', 'LAPOR_DIRI_FINALIS', `${p.nama_ketua} (${p.peserta_id}) menghantar lapor diri di ${v.kod} — menunggu pengesahan Urusetia Venue.`);
+  renderCurrentPage();
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="kalumpang-pattern-dark text-white p-6 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        ${KALUMPANG_SVG(34, '#FACC15')}
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">📋 Lapor Diri Direkodkan · Menunggu Pengesahan Urusetia</div>
+          <h3 class="font-heading font-extrabold text-lg">Lapor Diri Pusingan Akhir Dihantar</h3>
+        </div>
+      </div>
+      <button onclick="closeModal()" class="p-1 text-slate-300">✕</button>
+    </div>
+    <div class="p-6 space-y-4">
+      <div class="flex items-center gap-4 p-4 rounded-xl bg-sky-50 border border-sky-300">
+        ${getAvatarHtml(p, 'w-14 h-14')}
+        <div class="space-y-1">
+          <span class="font-mono-code text-xs font-extrabold px-2.5 py-0.5 rounded bg-[#111318] text-amber-300">${esc(p.peserta_id)} · MENUNGGU PENGESAHAN URUSETIA</span>
+          <h4 class="font-heading font-bold text-base text-[#111318]">${esc(p.nama_ketua)}</h4>
+          <p class="text-xs text-slate-700">${esc(p.tajuk)}</p>
+          <div class="text-[11px] font-bold text-sky-900">📋 Lapor diri di ${esc(v.nama)} (${esc(v.lokasi)}) · ${esc(p.masa_lapor_diri)}</div>
+        </div>
+      </div>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        Rekod lapor diri anda kini muncul di bahagian atas skrin <strong>Urusetia Venue</strong>. Sebaik <strong>Urusetia Venue mengesahkan kehadiran anda</strong> di kaunter, giliran pembentangan dan <strong>borang penjurian pada ruangan Juri Finalis akan terbuka secara automatik</strong>.
+      </p>
+      <div class="flex justify-end"><button onclick="closeModal()" class="px-5 py-2 rounded-xl bg-[#111318] text-amber-300 text-xs font-bold">Faham &amp; Tutup</button></div>
+    </div>
+  `);
 }
 
 function confirmFinalistPresence(pesertaId, venueId, kaedah = 'KAUNTER_URUSETIA') {
   const p = getPeserta(pesertaId);
   const v = getVenue(venueId);
   if (!p || !v) return;
+  if (!isKategoriFinalisConfirmed(p.kategori_id)) {
+    showToast(`⏳ Tidak dapat sahkan kehadiran: Keputusan finalis kategori "${getKategori(p.kategori_id).nama}" belum disahkan Ketua Juri.`, 'warn');
+    return;
+  }
+  if (!isPesertaFinalist(p)) {
+    showToast(`${p.nama_ketua} (${p.peserta_id}) bukan finalis sah untuk Pusingan Akhir.`, 'warn');
+    return;
+  }
 
+  const actor = getSsoUser();
+  p.lapor_diri_akhir = true;
+  if (!p.masa_lapor_diri) p.masa_lapor_diri = formatNowTime();
   p.hadir_akhir = true;
   p.venue_akhir_id = venueId;
   p.masa_hadir_akhir = formatNowTime();
-  p.tarikh_hadir_akhir = state.edisiAktif.tarikh_hari_akhir || '13 Ogos 2027';
+  p.tarikh_hadir_akhir = state.edisiAktif.tarikh_hari_akhir || `13 Ogos ${state.edisiAktif.tahun}`;
   p.kaedah_hadir_akhir = kaedah;
+  p.disahkan_hadir_oleh = `${actor.nama} (${hasRole('SUPER_ADMIN') ? 'Super Admin' : 'Urusetia Venue'})`;
 
-  recordAudit('KEHADIRAN_FINALIS', 'SAH_HADIR_FINALIS', `${p.nama_ketua} (${p.peserta_id}) disahkan hadir ke ${v.kod} (${kaedah}).`);
+  recordAudit('KEHADIRAN_FINALIS', 'SAH_HADIR_FINALIS', `${p.disahkan_hadir_oleh} mengesahkan kehadiran finalis ${p.nama_ketua} (${p.peserta_id}) di ${v.kod} — penjurian finalis dibuka.`);
   renderCurrentPage();
+  showToast(`✔ Kehadiran finalis ${p.nama_ketua} (${p.peserta_id}) disahkan oleh Urusetia ${v.kod}! Penjurian kini terbuka di ruangan Juri Finalis.`);
+}
 
-  if (kaedah === 'KOD_FINALIS') {
-    const orderNum = state.peserta.filter(x => x.layak_akhir && x.hadir_akhir && (x.venue_akhir_id || 'V6') === venueId).length;
-    openModal(`
-      <div class="perak-tristripe"></div>
-      <div class="kalumpang-pattern-dark text-white p-6 flex items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
-          ${KALUMPANG_SVG(34, '#FACC15')}
-          <div>
-            <div class="text-[10px] font-bold uppercase tracking-widest text-emerald-300">✔ Pengesahan Kehadiran Finalis Berjaya</div>
-            <h3 class="font-heading font-extrabold text-lg">Pas Lapor Diri Pusingan Akhir</h3>
-          </div>
-        </div>
-        <button onclick="closeModal()" class="p-1 text-slate-300">✕</button>
-      </div>
-      <div class="p-6 space-y-4">
-        <div class="flex items-center gap-4 p-4 rounded-xl bg-emerald-50 border border-emerald-300">
-          ${getAvatarHtml(p, 'w-14 h-14')}
-          <div class="space-y-1">
-            <span class="font-mono-code text-xs font-extrabold px-2.5 py-0.5 rounded bg-[#111318] text-amber-300">${esc(p.peserta_id)} · LAPOR DIRI #${orderNum}</span>
-            <h4 class="font-heading font-bold text-base text-[#111318]">${esc(p.nama_ketua)}</h4>
-            <p class="text-xs text-slate-700">${esc(p.tajuk)}</p>
-            <div class="text-[11px] font-bold text-emerald-800">✔ Hadir di ${esc(v.nama)} (${esc(v.lokasi)}) · ${esc(p.masa_hadir_akhir)} (${esc(p.tarikh_hadir_akhir)})</div>
-          </div>
-        </div>
-        <p class="text-xs text-slate-600">Nama anda kini <strong>terus keluar dalam senarai Finalis Hadir di Panel Urusetia Venue</strong>. Sila bersedia untuk giliran pembentangan anda.</p>
-        <div class="flex justify-end"><button onclick="closeModal()" class="px-5 py-2 rounded-xl bg-[#111318] text-amber-300 text-xs font-bold">Selesai</button></div>
-      </div>
-    `);
-  } else {
-    showToast(`Finalis ${p.nama_ketua} (${p.peserta_id}) disahkan hadir di kaunter ${v.kod}!`);
+function revokeFinalistPresence(pesertaId) {
+  if (!hasRole('URUSETIA_VENUE', 'SUPER_ADMIN')) return;
+  const p = getPeserta(pesertaId);
+  if (!p) return;
+  if ((p.markah_akhir_juri || []).length > 0) {
+    showToast(`Tidak boleh batal kehadiran ${p.peserta_id} kerana markah Pusingan Akhir sudah direkodkan.`, 'warn');
+    return;
   }
+  p.hadir_akhir = false;
+  p.masa_hadir_akhir = '';
+  p.disahkan_hadir_oleh = '';
+  recordAudit('KEHADIRAN_FINALIS', 'BATAL_SAH_HADIR', `Pengesahan kehadiran finalis ${p.peserta_id} dibatalkan oleh Urusetia Venue.`);
+  renderCurrentPage();
+  showToast(`Pengesahan kehadiran ${p.peserta_id} dibatalkan — penjurian finalis dikunci semula.`, 'warn');
 }
 
 function regenerateVenueFinalistCode(venueId) {
@@ -1866,7 +1953,11 @@ function handleCounterFinalistCodeSubmit(e, venueId) {
   const pid = (inp?.value || '').trim().toUpperCase();
   const p = getPeserta(pid);
   if (!p) { showToast(`ID Finalis "${pid}" tidak ditemui.`, 'error'); return; }
-  if (!p.layak_akhir) { showToast(`${p.nama_ketua} bukan peserta Finalis Pusingan Akhir.`, 'warn'); return; }
+  if (!isKategoriFinalisConfirmed(p.kategori_id)) {
+    showToast(`⏳ Keputusan finalis bagi kategori "${getKategori(p.kategori_id).nama}" masih belum disahkan oleh Ketua Juri.`, 'warn');
+    return;
+  }
+  if (!isPesertaFinalist(p)) { showToast(`${p.nama_ketua} bukan peserta Finalis Pusingan Akhir yang disahkan.`, 'warn'); return; }
   if (p.hadir_akhir) { showToast(`${p.nama_ketua} sudah disahkan hadir pada ${p.masa_hadir_akhir}.`, 'warn'); return; }
   confirmFinalistPresence(pid, venueId, 'KAUNTER_URUSETIA');
 }
@@ -2146,8 +2237,55 @@ function showRegistrationSlip(pesertaId, ssoIds = null) {
 // ==========================================================================
 // PORTAL KHAS PESERTA (GOOGLE SSO · KETUA BOLEH EDIT 3× · AHLI PAPARAN SAHAJA)
 // ==========================================================================
+function isKategoriFinalisConfirmed(katId) {
+  const rec = state.pengesahanFinalisAwal?.[katId];
+  return Boolean(rec && (rec.status === 'DISERAH_KEPADA_URUSETIA' || rec.status === 'DICETAK_FINALIS'));
+}
+
+function isUserFinalistJudge(user) {
+  if (!user || user.status_aktif === false) return false;
+  if (user.peranan?.includes('SUPER_ADMIN')) return true;
+  if (Array.isArray(user.assignedPusingan)) {
+    return user.assignedPusingan.includes('AKHIR');
+  }
+  if (user.peranan?.includes('KETUA_JURI')) return true;
+  const inAkhirPanel = Object.entries(state.panelJuriVenue || {}).some(([k, list]) =>
+    k.startsWith('AKHIR_') && Array.isArray(list) && list.some(m => m.user_id === user.id || (m.email && m.email.toLowerCase() === (user.email || '').toLowerCase()))
+  );
+  return inAkhirPanel;
+}
+
+function isUserAwalJudge(user) {
+  if (!user || user.status_aktif === false) return false;
+  if (user.peranan?.includes('SUPER_ADMIN') || user.peranan?.includes('KETUA_JURI')) return true;
+  if (Array.isArray(user.assignedPusingan)) {
+    return user.assignedPusingan.includes('AWAL');
+  }
+  return true;
+}
+
+function getJudgeFinalistCategoryStatus(user) {
+  const assignedKatIds = Array.isArray(user?.assignedKategori) && user.assignedKategori.length
+    ? user.assignedKategori
+    : state.kategori.map(k => k.kategori_id);
+  const relevantKats = state.kategori.filter(k =>
+    assignedKatIds.includes(k.kategori_id) &&
+    state.peserta.some(p => p.kategori_id === k.kategori_id && p.status_semakan !== 'DIBATALKAN' && p.status_semakan !== 'TARIK_DIRI')
+  );
+  const fallbackKats = relevantKats.length ? relevantKats : state.kategori.filter(k => assignedKatIds.includes(k.kategori_id));
+  const confirmed = fallbackKats.filter(k => isKategoriFinalisConfirmed(k.kategori_id));
+  const pending = fallbackKats.filter(k => !isKategoriFinalisConfirmed(k.kategori_id));
+  return { all: fallbackKats, confirmed, pending };
+}
+
 function isPesertaFinalist(p) {
-  return Boolean(p && p.layak_akhir && p.status_semakan !== 'DIBATALKAN' && p.status_semakan !== 'TARIK_DIRI');
+  return Boolean(
+    p &&
+    p.layak_akhir &&
+    p.status_semakan !== 'DIBATALKAN' &&
+    p.status_semakan !== 'TARIK_DIRI' &&
+    isKategoriFinalisConfirmed(p.kategori_id)
+  );
 }
 
 function getCurrentLoggedPeserta() {
@@ -2299,6 +2437,16 @@ function renderPortalPeserta() {
           ` : ''}
         </div>`;
     })() : ''}
+
+    ${!isFinalist && !isKategoriFinalisConfirmed(p.kategori_id) && p.status_semakan !== 'DIBATALKAN' && p.status_semakan !== 'TARIK_DIRI' ? `
+      <div class="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-center gap-3">
+        <span class="text-lg shrink-0">⏳</span>
+        <div>
+          <div class="font-heading font-extrabold text-sm text-[#111318]">Keputusan Finalis Pusingan Awal Belum Diumumkan</div>
+          <div>Senarai finalis kategori <strong>${esc(kat.nama)}</strong> masih menunggu pengesahan rasmi daripada <strong>Ketua Juri</strong>. Sekiranya anda terpilih, tab <strong>★ Slip QR &amp; Finalis</strong> akan muncul secara automatik selepas pengesahan Ketua Juri.</div>
+        </div>
+      </div>
+    ` : ''}
 
     ${effectiveTab === 'profil' ? `
       <div class="grid lg:grid-cols-12 gap-6">
@@ -4177,24 +4325,34 @@ function getJuriPendingRecord(juriId, pesertaId, pusingan) {
 }
 
 function getJuriActivePesertaList(user) {
-  const onlyAkhir = user.assignedPusingan && user.assignedPusingan.length === 1 && user.assignedPusingan[0] === 'AKHIR';
-  const onlyAwal = user.assignedPusingan && user.assignedPusingan.length === 1 && user.assignedPusingan[0] === 'AWAL';
-  if (onlyAkhir) ui.juriPusingan = 'AKHIR';
-  if (onlyAwal) ui.juriPusingan = 'AWAL';
+  const canAkhir = isUserFinalistJudge(user);
+  const canAwal = isUserAwalJudge(user);
+  if (!canAkhir) ui.juriPusingan = 'AWAL';
+  else if (!canAwal) ui.juriPusingan = 'AKHIR';
 
-  return (ui.juriPusingan === 'AKHIR'
-    ? state.peserta.filter(p => p.layak_akhir && (!user.assignedVenues?.length || user.assignedVenues.includes(p.venue_akhir_id || 'V6')))
-    : state.peserta.filter(p => !user.assignedVenues?.length || user.assignedVenues.includes(p.venue_awal_id))
-  ).sort((a, b) => {
-    if (ui.juriPusingan === 'AKHIR') {
-      const vA = getVenue(a.venue_akhir_id || 'V6');
-      const vB = getVenue(b.venue_akhir_id || 'V6');
-      const liveA = vA && vA.peserta_semasa_id === a.peserta_id ? 2 : (a.hadir_akhir ? 1 : 0);
-      const liveB = vB && vB.peserta_semasa_id === b.peserta_id ? 2 : (b.hadir_akhir ? 1 : 0);
-      return liveB - liveA;
-    }
-    return 0;
-  });
+  if (ui.juriPusingan === 'AKHIR') {
+    if (!canAkhir) return [];
+    return state.peserta
+      .filter(p =>
+        isPesertaFinalist(p) &&
+        (!user.assignedVenues?.length || user.assignedVenues.includes(p.venue_akhir_id || getKategori(p.kategori_id)?.venue_akhir_id || 'V6')) &&
+        (!user.assignedKategori?.length || user.assignedKategori.includes(p.kategori_id))
+      )
+      .sort((a, b) => {
+        const vA = getVenue(a.venue_akhir_id || 'V6');
+        const vB = getVenue(b.venue_akhir_id || 'V6');
+        const scoreA = (vA && vA.peserta_semasa_id === a.peserta_id ? 4 : 0) + (a.hadir_akhir ? 2 : 0) + (a.lapor_diri_akhir ? 1 : 0);
+        const scoreB = (vB && vB.peserta_semasa_id === b.peserta_id ? 4 : 0) + (b.hadir_akhir ? 2 : 0) + (b.lapor_diri_akhir ? 1 : 0);
+        return scoreB - scoreA;
+      });
+  }
+
+  return state.peserta.filter(p =>
+    p.status_semakan !== 'DIBATALKAN' &&
+    p.status_semakan !== 'TARIK_DIRI' &&
+    (!user.assignedVenues?.length || user.assignedVenues.includes(p.venue_awal_id)) &&
+    (!user.assignedKategori?.length || user.assignedKategori.includes(p.kategori_id))
+  );
 }
 
 function getJuriVenueProgressStats(user, activePesertaList) {
@@ -4363,16 +4521,20 @@ function refreshJuriConnectionViews() {
 
 function renderBorangPemarkahanJuri() {
   const user = getSsoUser();
-  const onlyAkhir = user.assignedPusingan && user.assignedPusingan.length === 1 && user.assignedPusingan[0] === 'AKHIR';
-  const onlyAwal = user.assignedPusingan && user.assignedPusingan.length === 1 && user.assignedPusingan[0] === 'AWAL';
+  const canAkhir = isUserFinalistJudge(user);
+  const canAwal = isUserAwalJudge(user);
   const activePesertaList = getJuriActivePesertaList(user);
+  const finKatStatus = getJudgeFinalistCategoryStatus(user);
+  const isAkhirMode = ui.juriPusingan === 'AKHIR';
 
   if (!activePesertaList.some(p => p.peserta_id === ui.juriSelectedPesertaId) && activePesertaList.length) {
     ui.juriSelectedPesertaId = activePesertaList[0].peserta_id;
   }
 
   const prog = getJuriVenueProgressStats(user, activePesertaList);
-  const hadirAkhirCount = ui.juriPusingan === 'AKHIR' ? activePesertaList.filter(p => p.hadir_akhir).length : 0;
+  const hadirAkhirCount = isAkhirMode ? activePesertaList.filter(p => p.hadir_akhir).length : 0;
+  const belumHadirCount = isAkhirMode ? Math.max(0, activePesertaList.length - hadirAkhirCount) : 0;
+  const noConfirmedFinalistKat = isAkhirMode && finKatStatus.confirmed.length === 0;
 
   return `
     <!-- 1. BAR STATUS SAMBUNGAN INTERNET & AUTO-SYNC -->
@@ -4382,56 +4544,135 @@ function renderBorangPemarkahanJuri() {
     <div class="academic-card p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="text-xs font-bold text-slate-600">Pusingan:</span>
-          ${!onlyAkhir ? `
+          <span class="text-xs font-bold text-slate-600">Ruangan Pusingan:</span>
+          ${canAwal ? `
             <button onclick="ui.juriPusingan='AWAL'; renderCurrentPage();" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${ui.juriPusingan === 'AWAL' ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">
               Pusingan Awal (${state.edisiAktif.berat_awal_pct}%)
             </button>
           ` : ''}
-          ${!onlyAwal ? `
+          ${canAkhir ? `
             <button onclick="ui.juriPusingan='AKHIR'; renderCurrentPage();" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${ui.juriPusingan === 'AKHIR' ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">
-              ★ Pusingan Akhir (${state.edisiAktif.berat_akhir_pct}% · Blind)
+              ★ Ruangan Juri Finalis (${state.edisiAktif.berat_akhir_pct}% · Blind)
             </button>
-          ` : ''}
+          ` : `
+            <span class="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-semibold border border-slate-200">
+              Panel Pusingan Awal Sahaja (Penjurian Finalis khas untuk Juri Finalis)
+            </span>
+          `}
           ${user.assignedVenues?.length ? `<span class="text-[11px] font-mono-code px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold">Venue Anda: ${esc(user.assignedVenues.join(', '))}</span>` : ''}
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
-          ${ui.juriPusingan === 'AKHIR' ? `<span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 font-bold">✔ Finalis Hadir: ${hadirAkhirCount} / ${activePesertaList.length}</span>` : ''}
+          ${isAkhirMode && !noConfirmedFinalistKat ? `
+            <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 font-bold">✔ Disahkan Hadir Urusetia: ${hadirAkhirCount} / ${activePesertaList.length}</span>
+            ${belumHadirCount ? `<span class="px-3 py-1 rounded-full bg-amber-100 text-amber-950 font-bold">🔒 Tunggu Urusetia: ${belumHadirCount}</span>` : ''}
+          ` : ''}
           <span class="px-3 py-1 rounded-full bg-[#111318] text-amber-300 font-mono-code font-bold">${prog.doneCount} / ${prog.total} Dinilai (${prog.totalPct}%)</span>
         </div>
       </div>
 
-      <!-- PROGRESS BAR KESELURUHAN JURI -->
-      <div class="space-y-1.5">
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span class="font-bold text-[#111318]">
-            Kemajuan Pemarkahan Anda (${ui.juriPusingan === 'AKHIR' ? 'Pusingan Akhir' : 'Pusingan Awal'})
-          </span>
-          <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
-            <span class="inline-flex items-center gap-1 text-emerald-700"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Disegerakkan: ${prog.syncedCount}</span>
-            ${prog.pendingCount ? `<span class="inline-flex items-center gap-1 text-amber-700"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Menunggu Sync: ${prog.pendingCount}</span>` : ''}
-            ${prog.draftCount ? `<span class="inline-flex items-center gap-1 text-sky-700"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span> Draf: ${prog.draftCount}</span>` : ''}
-            <span class="text-slate-500">Baki: ${Math.max(0, prog.total - prog.doneCount)}</span>
+      ${!noConfirmedFinalistKat ? `
+        <!-- PROGRESS BAR KESELURUHAN JURI -->
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="font-bold text-[#111318]">
+              Kemajuan Pemarkahan Anda (${isAkhirMode ? 'Ruangan Juri Finalis · Pusingan Akhir' : 'Pusingan Awal'})
+            </span>
+            <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+              <span class="inline-flex items-center gap-1 text-emerald-700"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Disegerakkan: ${prog.syncedCount}</span>
+              ${prog.pendingCount ? `<span class="inline-flex items-center gap-1 text-amber-700"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Menunggu Sync: ${prog.pendingCount}</span>` : ''}
+              ${prog.draftCount ? `<span class="inline-flex items-center gap-1 text-sky-700"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span> Draf: ${prog.draftCount}</span>` : ''}
+              <span class="text-slate-500">Baki: ${Math.max(0, prog.total - prog.doneCount)}</span>
+            </div>
           </div>
+          <div class="w-full h-3.5 rounded-full bg-slate-200 overflow-hidden flex shadow-inner">
+            <div class="h-full bg-emerald-500 transition-all duration-300" style="width:${prog.syncedPct}%"></div>
+            ${prog.pendingPct ? `<div class="h-full bg-amber-400 sync-bar-striped transition-all duration-300" style="width:${prog.pendingPct}%"></div>` : ''}
+          </div>
+          <p class="text-[11px] text-slate-500">
+            ${isAkhirMode
+              ? 'Penjurian finalis hanya terbuka bagi kategori yang <strong>disahkan oleh Ketua Juri</strong> dan finalis yang <strong>disahkan hadir oleh Urusetia Venue</strong>. Klik <strong>▶ Nilai Finalis</strong> untuk membuka Popup pemarkahan.'
+              : 'Klik butang <strong>▶ Nilai</strong> pada mana-mana kad di bawah — borang rubrik &amp; progress bar akan terbuka terus sebagai <strong>Popup</strong> (tiada lagi scroll ke bawah!).'}
+          </p>
         </div>
-        <div class="w-full h-3.5 rounded-full bg-slate-200 overflow-hidden flex shadow-inner">
-          <div class="h-full bg-emerald-500 transition-all duration-300" style="width:${prog.syncedPct}%"></div>
-          ${prog.pendingPct ? `<div class="h-full bg-amber-400 sync-bar-striped transition-all duration-300" style="width:${prog.pendingPct}%"></div>` : ''}
-        </div>
-        <p class="text-[11px] text-slate-500">
-          Klik butang <strong>▶ Nilai</strong> pada mana-mana kad di bawah — borang rubrik &amp; progress bar akan terbuka terus sebagai <strong>Popup</strong> (tiada lagi scroll ke bawah!).
-        </p>
-      </div>
+      ` : ''}
     </div>
 
+    ${isAkhirMode ? `
+      <!-- STATUS PENGESAHAN KEPUTUSAN FINALIS MENGIKUT KATEGORI (GATE 1: KETUA JURI) -->
+      ${noConfirmedFinalistKat ? `
+        <div class="academic-card overflow-hidden border-2 border-amber-400">
+          <div class="perak-tristripe"></div>
+          <div class="p-8 sm:p-10 text-center space-y-4 bg-gradient-to-b from-amber-50/80 to-white">
+            <div class="w-16 h-16 mx-auto rounded-2xl bg-[#111318] text-amber-300 flex items-center justify-center text-3xl shadow-lg">⏳</div>
+            <div class="space-y-1.5 max-w-xl mx-auto">
+              <div class="text-[11px] font-extrabold uppercase tracking-widest text-[#A16207]">Ruangan Khas Juri Finalis · Menunggu Keputusan Rasmi</div>
+              <h3 class="font-heading font-extrabold text-xl sm:text-2xl text-[#111318]">Masih Belum Mendapat Keputusan Finalis</h3>
+              <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                Senarai finalis dan borang pemarkahan Pusingan Akhir belum dapat dipaparkan kerana keputusan finalis Pusingan Awal masih <strong>belum disahkan oleh Ketua Juri</strong>. Sebaik sahaja Ketua Juri mengesahkan senarai finalis bagi sesuatu kategori dan Urusetia Venue mengesahkan kehadiran finalis, kad pemarkahan akan muncul secara automatik di sini.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
+              ${finKatStatus.all.map(k => `
+                <span class="px-3 py-1.5 rounded-full bg-amber-100 border border-amber-300 text-amber-950 text-xs font-bold">
+                  ⏳ ${esc(k.nama)} — Masih Belum Mendapat Keputusan Finalis
+                </span>
+              `).join('')}
+            </div>
+            ${hasRole('KETUA_JURI', 'SUPER_ADMIN') ? `
+              <div class="pt-2">
+                <button type="button" onclick="${hasRole('KETUA_JURI') ? "navigate('penjurian_tindakan')" : "ui.adminModerasiSubTab='tindakan'; navigate('admin_moderasi')"}" class="px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold shadow-md">
+                  Buka Dashboard Tindakan Ketua Juri untuk Sahkan Finalis →
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      ` : finKatStatus.pending.length ? `
+        <div class="academic-card p-4 border-2 border-amber-400 bg-amber-50/75 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-xs font-extrabold text-[#111318]">
+              <span class="text-base">⏳</span>
+              <span>Status Pengesahan Keputusan Finalis Mengikut Kategori (Oleh Ketua Juri)</span>
+            </div>
+            ${hasRole('KETUA_JURI', 'SUPER_ADMIN') ? `
+              <button type="button" onclick="${hasRole('KETUA_JURI') ? "navigate('penjurian_tindakan')" : "ui.adminModerasiSubTab='tindakan'; navigate('admin_moderasi')"}" class="px-3 py-1 rounded-lg bg-[#111318] text-amber-300 text-[11px] font-extrabold">
+                Sahkan Kategori Tertangguh →
+              </button>
+            ` : ''}
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${finKatStatus.confirmed.map(k => `
+              <span class="px-3 py-1 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-extrabold">
+                ✔ ${esc(k.nama)} — Keputusan Finalis Disahkan Ketua Juri
+              </span>
+            `).join('')}
+            ${finKatStatus.pending.map(k => `
+              <span class="px-3 py-1 rounded-full bg-white border-2 border-amber-400 text-amber-950 text-xs font-extrabold">
+                ⏳ ${esc(k.nama)} — Masih Belum Mendapat Keputusan Finalis (Menunggu Pengesahan Ketua Juri)
+              </span>
+            `).join('')}
+          </div>
+          <p class="text-[11px] text-amber-950">
+            Finalis bagi kategori <strong>${finKatStatus.pending.map(k => esc(k.nama)).join(', ')}</strong> tidak dipaparkan di bawah sehingga disahkan oleh Ketua Juri.
+          </p>
+        </div>
+      ` : `
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+          <span>✔ <strong>Keputusan Finalis Disahkan Ketua Juri:</strong> ${finKatStatus.confirmed.map(k => esc(k.nama)).join(', ')}.</span>
+          <span class="text-[11px] font-semibold text-emerald-800">Penjurian setiap finalis dibuka sebaik kehadiran disahkan oleh Urusetia Venue.</span>
+        </div>
+      `}
+    ` : ''}
+
     <!-- 3. GRID KAD PESERTA / FINALIS (KLIK NILAI -> BUKA POPUP PEMARKAHAN) -->
-    ${activePesertaList.length ? `
+    ${noConfirmedFinalistKat ? '' : activePesertaList.length ? `
       <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         ${activePesertaList.map(p => {
           const syncedRec = (ui.juriPusingan === 'AWAL' ? p.markah_awal_juri : p.markah_akhir_juri).find(m => m.juri_id === user.id);
           const pendingRec = getJuriPendingRecord(user.id, p.peserta_id, ui.juriPusingan);
-          const venueForRound = getVenue(ui.juriPusingan === 'AKHIR' ? (p.venue_akhir_id || 'V6') : p.venue_awal_id);
+          const venueForRound = getVenue(isAkhirMode ? (p.venue_akhir_id || 'V6') : p.venue_awal_id);
           const isOnStage = venueForRound && venueForRound.peserta_semasa_id === p.peserta_id;
+          const lockedByAttendance = isAkhirMode && !p.hadir_akhir && !syncedRec && !pendingRec;
 
           const rubrikList = (state.rubrik[p.kategori_id] || state.rubrik.CAT_KT)[ui.juriPusingan] || state.rubrik.CAT_KT.AWAL;
           const scoreKey = `${user.id}_${p.peserta_id}_${ui.juriPusingan}`;
@@ -4443,18 +4684,20 @@ function renderBorangPemarkahanJuri() {
             ? 'border-emerald-300 bg-white'
             : pendingRec
               ? 'border-amber-400 bg-amber-50/40'
-              : isOnStage
-                ? 'border-[#111318] bg-amber-50/35 shadow-md'
-                : 'border-[#E5E2DA] bg-white hover:border-amber-400';
+              : lockedByAttendance
+                ? 'border-dashed border-slate-300 bg-slate-50/90 opacity-90'
+                : isOnStage
+                  ? 'border-[#111318] bg-amber-50/35 shadow-md'
+                  : 'border-[#E5E2DA] bg-white hover:border-amber-400';
 
           return `
-            <div onclick="openJuriScoreModal('${p.peserta_id}')" class="academic-card academic-card-hover cursor-pointer border-2 ${cardBorder} p-4 flex flex-col justify-between gap-3 transition">
+            <div onclick="openJuriScoreModal('${p.peserta_id}')" class="academic-card ${lockedByAttendance ? 'cursor-not-allowed' : 'academic-card-hover cursor-pointer'} border-2 ${cardBorder} p-4 flex flex-col justify-between gap-3 transition">
               <div class="space-y-2.5">
                 <div class="flex items-start justify-between gap-2">
                   <div class="flex items-center gap-2.5 min-w-0">
                     ${getAvatarHtml(p, 'w-11 h-11')}
                     <div class="min-w-0">
-                      <div class="font-mono-code text-[11px] font-bold text-[#A16207]">${esc(p.peserta_id)} · ${esc(venueForRound?.kod || p.venue_awal_id)}</div>
+                      <div class="font-mono-code text-[11px] font-bold text-[#A16207]">${esc(p.peserta_id)} · ${esc(venueForRound?.kod || p.venue_awal_id)} · ${esc(getKategori(p.kategori_id).kod)}</div>
                       <div class="text-xs font-bold text-slate-800 truncate">${esc(p.nama_ketua)}</div>
                       <div class="text-[11px] text-slate-500 truncate">${esc(p.organisasi)}</div>
                     </div>
@@ -4463,38 +4706,48 @@ function renderBorangPemarkahanJuri() {
                     ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono-code text-[11px] font-extrabold whitespace-nowrap">✔ ${syncedRec.skor.toFixed(1)}</span>`
                     : pendingRec
                       ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-950 font-mono-code text-[11px] font-extrabold whitespace-nowrap">⏳ ${pendingRec.skor.toFixed(1)}</span>`
-                      : `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold whitespace-nowrap">Belum Dinilai</span>`}
+                      : lockedByAttendance
+                        ? `<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-extrabold whitespace-nowrap">🔒 Terkunci</span>`
+                        : `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold whitespace-nowrap">Sedia Dinilai</span>`}
                 </div>
 
-                ${ui.juriPusingan === 'AKHIR' ? `
+                ${isAkhirMode ? `
                   <div class="flex flex-wrap gap-1">
                     ${isOnStage ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold"><span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span> SEDANG BENTANG</span>` : ''}
                     ${p.hadir_akhir
-                      ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">✔ HADIR (${esc(p.masa_hadir_akhir)})</span>`
-                      : `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-semibold">⏳ Belum Lapor Diri</span>`}
+                      ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">✔ DISAHKAN HADIR URUSETIA (${esc(p.masa_hadir_akhir)})</span>`
+                      : p.lapor_diri_akhir
+                        ? `<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-300 text-[10px] font-bold">📋 Lapor Diri (${esc(p.masa_lapor_diri || '')}) · Tunggu Pengesahan Urusetia</span>`
+                        : `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-bold">🔒 Belum Disahkan Hadir oleh Urusetia Venue</span>`}
                   </div>
                 ` : ''}
 
                 <h3 class="font-heading font-bold text-sm text-[#111318] leading-snug line-clamp-2">${esc(p.tajuk)}</h3>
 
-                <!-- Mini Progress Bar Kriteria pada Kad -->
-                <div class="space-y-1">
-                  <div class="flex items-center justify-between text-[10px] font-semibold">
-                    <span class="${syncedRec ? 'text-emerald-700' : pendingRec ? 'text-amber-800' : draftFilled ? 'text-sky-700' : 'text-slate-400'}">
-                      ${syncedRec
-                        ? '✔ Selesai &amp; Disegerakkan ke Pelayan'
-                        : pendingRec
-                          ? '⏳ Dikunci Lokal · Menunggu Internet (Auto-Sync)'
-                          : draftFilled
-                            ? `📝 Draf Lokal: ${draftFilled}/${rubrikList.length} kriteria (${draftPct}%)`
-                            : `0/${rubrikList.length} kriteria diisi`}
-                    </span>
-                    <span class="font-mono-code text-slate-500">${syncedRec || pendingRec ? '100%' : `${draftPct}%`}</span>
+                ${lockedByAttendance ? `
+                  <div class="p-2.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-600 leading-snug">
+                    🔒 Pemarkahan Pusingan Akhir hanya akan dibuka selepas <strong>Urusetia Venue</strong> mengesahkan kehadiran finalis ini di kaunter.
                   </div>
-                  <div class="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                    <div class="h-full rounded-full transition-all ${syncedRec ? 'bg-emerald-500' : pendingRec ? 'bg-amber-400 sync-bar-striped' : 'bg-sky-500'}" style="width:${syncedRec || pendingRec ? 100 : draftPct}%"></div>
+                ` : `
+                  <!-- Mini Progress Bar Kriteria pada Kad -->
+                  <div class="space-y-1">
+                    <div class="flex items-center justify-between text-[10px] font-semibold">
+                      <span class="${syncedRec ? 'text-emerald-700' : pendingRec ? 'text-amber-800' : draftFilled ? 'text-sky-700' : 'text-slate-400'}">
+                        ${syncedRec
+                          ? '✔ Selesai &amp; Disegerakkan ke Pelayan'
+                          : pendingRec
+                            ? '⏳ Dikunci Lokal · Menunggu Internet (Auto-Sync)'
+                            : draftFilled
+                              ? `📝 Draf Lokal: ${draftFilled}/${rubrikList.length} kriteria (${draftPct}%)`
+                              : `0/${rubrikList.length} kriteria diisi`}
+                      </span>
+                      <span class="font-mono-code text-slate-500">${syncedRec || pendingRec ? '100%' : `${draftPct}%`}</span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                      <div class="h-full rounded-full transition-all ${syncedRec ? 'bg-emerald-500' : pendingRec ? 'bg-amber-400 sync-bar-striped' : 'bg-sky-500'}" style="width:${syncedRec || pendingRec ? 100 : draftPct}%"></div>
+                    </div>
                   </div>
-                </div>
+                `}
               </div>
 
               <button type="button" onclick="event.stopPropagation(); openJuriScoreModal('${p.peserta_id}');"
@@ -4503,26 +4756,56 @@ function renderBorangPemarkahanJuri() {
                     ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300'
                     : pendingRec
                       ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400'
-                      : 'bg-[#111318] hover:bg-neutral-800 text-amber-300 shadow-sm'
+                      : lockedByAttendance
+                        ? 'bg-slate-200 text-slate-600 border border-slate-300'
+                        : 'bg-[#111318] hover:bg-neutral-800 text-amber-300 shadow-sm'
                 }">
                 ${syncedRec
                   ? '✔ Lihat Markah Dikunci'
                   : pendingRec
                     ? '⏳ Lihat Markah (Menunggu Sync)'
-                    : draftFilled > 0
-                      ? `✎ Sambung Nilai (${draftFilled}/${rubrikList.length})`
-                      : '▶ Nilai Sekarang (Popup)'}
+                    : lockedByAttendance
+                      ? '🔒 Menunggu Pengesahan Kehadiran Urusetia'
+                      : draftFilled > 0
+                        ? `✎ Sambung Nilai (${draftFilled}/${rubrikList.length})`
+                        : isAkhirMode
+                          ? '▶ Nilai Finalis (Popup)'
+                          : '▶ Nilai Sekarang (Popup)'}
               </button>
             </div>`;
         }).join('')}
       </div>
     ` : `
-      <div class="academic-card p-10 text-center text-sm text-slate-500">Tiada peserta atau finalis yang ditugaskan kepada venue anda untuk pusingan ini.</div>
+      <div class="academic-card p-10 text-center text-sm text-slate-500">Tiada peserta yang ditugaskan kepada venue anda untuk pusingan ini.</div>
     `}
   `;
 }
 
 function openJuriScoreModal(pesertaId) {
+  const user = getSsoUser();
+  const p = getPeserta(pesertaId);
+  if (!p) return;
+
+  if (ui.juriPusingan === 'AKHIR') {
+    if (!isUserFinalistJudge(user)) {
+      showToast('Akses ditolak: Penjurian finalis hanya dibenarkan pada ruangan Juri Finalis sahaja.', 'error');
+      return;
+    }
+    if (!isKategoriFinalisConfirmed(p.kategori_id)) {
+      showToast(`⏳ Masih belum mendapat keputusan finalis bagi kategori "${getKategori(p.kategori_id).nama}" (menunggu pengesahan Ketua Juri).`, 'warn');
+      return;
+    }
+    if (!isPesertaFinalist(p)) {
+      showToast(`${p.peserta_id} tidak tersenarai sebagai finalis sah.`, 'warn');
+      return;
+    }
+    const alreadyScored = (p.markah_akhir_juri || []).some(m => m.juri_id === user.id) || Boolean(getJuriPendingRecord(user.id, p.peserta_id, 'AKHIR'));
+    if (!p.hadir_akhir && !alreadyScored) {
+      showToast(`🔒 Penjurian finalis ${p.peserta_id} (${p.nama_ketua}) dikunci — hanya dibuka selepas kehadiran disahkan oleh Urusetia Venue!`, 'warn');
+      return;
+    }
+  }
+
   ui.juriSelectedPesertaId = pesertaId;
   ui.juriModalOpen = true;
   ui.juriConfirmLock = false;
@@ -4966,6 +5249,20 @@ function finalizeJudgeScore(pesertaId, pusingan, total100) {
   const p = getPeserta(pesertaId);
   const user = getSsoUser();
   if (!p) return;
+  if (pusingan === 'AKHIR') {
+    if (!isUserFinalistJudge(user)) {
+      showToast('Hanya Juri Finalis dibenarkan mengunci markah Pusingan Akhir.', 'error');
+      return;
+    }
+    if (!isPesertaFinalist(p)) {
+      showToast(`Keputusan finalis kategori "${getKategori(p.kategori_id).nama}" belum disahkan oleh Ketua Juri.`, 'warn');
+      return;
+    }
+    if (!p.hadir_akhir) {
+      showToast(`Markah Pusingan Akhir tidak boleh dikunci sebelum kehadiran ${p.peserta_id} disahkan oleh Urusetia Venue.`, 'warn');
+      return;
+    }
+  }
   const scoreKey = `${user.id}_${pesertaId}_${pusingan}`;
   const juriLabel = `${user.juri_gelaran || 'Juri'} · ${user.nama}`;
   const catatan = ui.juriNotes[scoreKey] || '';
@@ -5939,9 +6236,14 @@ function renderUrusetiaWorkspace() {
   const v = getVenue(ui.urusetiaSelectedVenueId) || allowedVenues[0];
   const venuePeserta = state.peserta.filter(p => p.venue_awal_id === v.venue_id);
   const venueKehadiran = state.kehadiranVenue.filter(k => k.venue_id === v.venue_id);
-  const allFinalis = state.peserta.filter(p => p.layak_akhir);
+  const allFinalis = state.peserta.filter(p => isPesertaFinalist(p));
   const venueFinalisHadir = allFinalis.filter(p => p.hadir_akhir && (p.venue_akhir_id || 'V6') === v.venue_id);
-  const venueFinalisBelum = allFinalis.filter(p => !p.hadir_akhir);
+  const venueFinalisBelum = allFinalis
+    .filter(p => !p.hadir_akhir)
+    .sort((a, b) => (b.lapor_diri_akhir ? 1 : 0) - (a.lapor_diri_akhir ? 1 : 0));
+  const pendingFinalisKats = state.kategori.filter(k =>
+    state.peserta.some(p => p.kategori_id === k.kategori_id) && !isKategoriFinalisConfirmed(k.kategori_id)
+  );
   const venueFinalCode = v.kod_finalis_hari_ini || `FIN-${v.venue_id}-27`;
 
   return `
@@ -6115,6 +6417,12 @@ function renderUrusetiaWorkspace() {
 
     ${ui.urusetiaTab === 'finalis' ? `
       <div class="space-y-5">
+        ${pendingFinalisKats.length ? `
+          <div class="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-300 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+            <span>⏳ <strong>Kategori Masih Belum Mendapat Keputusan Finalis (Menunggu Ketua Juri):</strong> ${pendingFinalisKats.map(k => `<span class="font-bold underline">${esc(k.nama)}</span>`).join(', ')}. Senarai finalis kategori tersebut hanya muncul di sini selepas disahkan Ketua Juri.</span>
+          </div>
+        ` : ''}
+
         <!-- Bar Kod Hari Kejadian + Pengesahan Kaunter Pantas -->
         <div class="kalumpang-pattern-dark text-white rounded-2xl p-5 border border-amber-400/40 grid lg:grid-cols-12 gap-5 items-center">
           <div class="lg:col-span-6 space-y-1.5">
@@ -6126,67 +6434,85 @@ function renderUrusetiaWorkspace() {
                 <button type="button" onclick="regenerateVenueFinalistCode('${v.venue_id}')" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold">Jana Baharu</button>
               </div>
             </div>
-            <p class="text-xs text-slate-300">Berikan kod ini kepada finalis yang tiba di ${esc(v.lokasi)} supaya mereka daftar hadir &amp; terus masuk ke senarai bawah.</p>
+            <p class="text-xs text-slate-300">Penjurian Pusingan Akhir pada ruangan <strong>Juri Finalis</strong> hanya akan terbuka sebaik anda mengesahkan kehadiran finalis di bawah.</p>
           </div>
           <form onsubmit="handleCounterFinalistCodeSubmit(event, '${v.venue_id}')" class="lg:col-span-6 bg-white/5 border border-white/15 rounded-xl p-4 space-y-2">
-            <div class="text-xs font-bold text-amber-300">Atau Sahkan Terus di Kaunter Urusetia (Taip ID Finalis):</div>
+            <div class="text-xs font-bold text-amber-300">Sahkan Terus di Kaunter Urusetia (Taip ID Finalis Disahkan):</div>
             <div class="flex gap-2">
-              <input id="urusetia-fin-id" required type="text" placeholder="Contoh: KOL27-IN-002" class="flex-1 px-3 py-2 rounded-lg bg-[#111318] border border-white/25 text-white font-mono-code text-xs uppercase focus:outline-none focus:border-amber-400" />
+              <input id="urusetia-fin-id" required type="text" placeholder="Contoh: ${esc(venueFinalisBelum[0]?.peserta_id || 'KOL27-IN-002')}" class="flex-1 px-3 py-2 rounded-lg bg-[#111318] border border-white/25 text-white font-mono-code text-xs uppercase focus:outline-none focus:border-amber-400" />
               <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#111318] font-extrabold text-xs whitespace-nowrap">✔ Sahkan Hadir</button>
             </div>
           </form>
         </div>
 
         <div class="grid lg:grid-cols-12 gap-6">
-          <!-- Senarai Finalis TELAH HADIR (Sedia Panggil Bentang) -->
+          <!-- Senarai Finalis DISAHKAN HADIR (Sedia Panggil Bentang & Dibuka Kepada Juri Finalis) -->
           <div class="lg:col-span-7 academic-card overflow-hidden">
-            <div class="px-5 py-3.5 bg-[#111318] text-white flex items-center justify-between">
-              <h3 class="font-heading font-bold text-sm">★ Senarai Finalis Telah Hadir di ${esc(v.kod)} (${venueFinalisHadir.length})</h3>
-              <span class="text-xs font-mono-code text-emerald-300">● Sedia Dipanggil</span>
+            <div class="px-5 py-3.5 bg-[#111318] text-white flex items-center justify-between gap-2">
+              <div>
+                <h3 class="font-heading font-bold text-sm">★ Finalis Disahkan Hadir di ${esc(v.kod)} (${venueFinalisHadir.length})</h3>
+                <p class="text-[11px] text-slate-300">Sudah terbuka untuk pemarkahan di ruangan Juri Finalis.</p>
+              </div>
+              <span class="text-xs font-mono-code text-emerald-300">● Penjurian Terbuka</span>
             </div>
             <div class="divide-y divide-slate-100">
               ${venueFinalisHadir.length ? venueFinalisHadir.map((p, i) => {
                 const isCurrent = v.peserta_semasa_id === p.peserta_id;
+                const hasFinalScores = (p.markah_akhir_juri || []).length > 0;
                 return `
                   <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${isCurrent ? 'bg-amber-50' : 'bg-white'}">
                     <div class="flex items-start gap-3 min-w-0">
                       ${getAvatarHtml(p, 'w-12 h-12')}
                       <div class="min-w-0">
                         <div class="flex flex-wrap items-center gap-1.5">
-                          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono-code text-[10px] font-extrabold">✔ HADIR #${i + 1} · ${esc(p.masa_hadir_akhir)}</span>
+                          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono-code text-[10px] font-extrabold">✔ DISAHKAN HADIR #${i + 1} · ${esc(p.masa_hadir_akhir)}</span>
                           <span class="font-mono-code text-xs font-bold text-[#A16207]">${esc(p.peserta_id)}</span>
                           <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">${esc(getKategori(p.kategori_id).nama)}</span>
                         </div>
                         <div class="font-heading font-bold text-sm text-[#111318] mt-0.5">${esc(p.tajuk)}</div>
                         <div class="text-xs text-slate-600">${esc(p.nama_ketua)} · ${esc(p.organisasi)}</div>
+                        ${p.disahkan_hadir_oleh ? `<div class="text-[10px] text-emerald-800 font-semibold mt-0.5">Disahkan oleh: ${esc(p.disahkan_hadir_oleh)}</div>` : ''}
                       </div>
                     </div>
-                    <button onclick="setVenuePresenter('${v.venue_id}', '${p.peserta_id}')" class="px-3.5 py-2 rounded-xl text-xs font-extrabold shrink-0 ${isCurrent ? 'bg-red-600 text-white' : 'bg-[#111318] hover:bg-neutral-800 text-amber-300'}">
-                      ${isCurrent ? '● Aktif di LED' : '▶ Panggil Bentang'}
-                    </button>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      ${!hasFinalScores ? `
+                        <button type="button" onclick="revokeFinalistPresence('${p.peserta_id}')" title="Batalkan pengesahan kehadiran" class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-red-100 text-slate-600 hover:text-red-700 text-[11px] font-bold">
+                          ↩ Batal
+                        </button>
+                      ` : ''}
+                      <button onclick="setVenuePresenter('${v.venue_id}', '${p.peserta_id}')" class="px-3.5 py-2 rounded-xl text-xs font-extrabold ${isCurrent ? 'bg-red-600 text-white' : 'bg-[#111318] hover:bg-neutral-800 text-amber-300'}">
+                        ${isCurrent ? '● Aktif di LED' : '▶ Panggil Bentang'}
+                      </button>
+                    </div>
                   </div>`;
-              }).join('') : `<div class="p-8 text-center text-xs text-slate-500">Belum ada finalis yang mendaftar kehadiran di ${esc(v.kod)}.</div>`}
+              }).join('') : `<div class="p-8 text-center text-xs text-slate-500">Belum ada finalis yang disahkan kehadirannya di ${esc(v.kod)}.</div>`}
             </div>
           </div>
 
-          <!-- Senarai Finalis BELUM TIBA -->
+          <!-- Senarai Finalis MENUNGGU PENGESAHAN KEHADIRAN URUSETIA VENUE -->
           <div class="lg:col-span-5 academic-card overflow-hidden h-fit">
             <div class="px-5 py-3.5 bg-[#F8F7F4] border-b border-[#E5E2DA] flex items-center justify-between">
-              <h3 class="font-heading font-bold text-sm text-[#111318]">Menunggu Kehadiran Finalis (${venueFinalisBelum.length})</h3>
+              <div>
+                <h3 class="font-heading font-bold text-sm text-[#111318]">Menunggu Pengesahan Urusetia (${venueFinalisBelum.length})</h3>
+                <p class="text-[11px] text-slate-500">Penjurian finalis dikunci sehingga disahkan di sini.</p>
+              </div>
             </div>
             <div class="divide-y divide-slate-100">
               ${venueFinalisBelum.length ? venueFinalisBelum.map(p => `
-                <div class="p-3.5 flex items-center justify-between gap-2 bg-white">
-                  <div class="min-w-0">
-                    <div class="font-mono-code text-[11px] font-bold text-[#A16207]">${esc(p.peserta_id)} · ${esc(getKategori(p.kategori_id).kod)}</div>
+                <div class="p-3.5 flex items-center justify-between gap-2 ${p.lapor_diri_akhir ? 'bg-sky-50/75' : 'bg-white'}">
+                  <div class="min-w-0 space-y-0.5">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-mono-code text-[11px] font-bold text-[#A16207]">${esc(p.peserta_id)} · ${esc(getKategori(p.kategori_id).kod)}</span>
+                      ${p.lapor_diri_akhir ? `<span class="px-1.5 py-0.5 rounded bg-sky-600 text-white text-[9px] font-extrabold">📋 BARU LAPOR DIRI (${esc(p.masa_lapor_diri || '')})</span>` : ''}
+                    </div>
                     <div class="font-bold text-xs text-[#111318] truncate">${esc(p.nama_ketua)}</div>
                     <div class="text-[11px] text-slate-500 truncate">${esc(p.organisasi)}</div>
                   </div>
-                  <button onclick="confirmFinalistPresence('${p.peserta_id}', '${v.venue_id}', 'KAUNTER_URUSETIA')" class="px-3 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-[11px] font-extrabold shrink-0">
+                  <button onclick="confirmFinalistPresence('${p.peserta_id}', '${v.venue_id}', 'KAUNTER_URUSETIA')" class="px-3 py-1.5 rounded-lg ${p.lapor_diri_akhir ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm' : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900'} text-[11px] font-extrabold shrink-0">
                     ✔ Sahkan Hadir
                   </button>
                 </div>
-              `).join('') : `<div class="p-6 text-center text-xs text-emerald-700 font-bold">✔ Semua finalis telah melaporkan diri!</div>`}
+              `).join('') : allFinalis.length ? `<div class="p-6 text-center text-xs text-emerald-700 font-bold">✔ Semua finalis yang disahkan Ketua Juri telah disahkan hadir!</div>` : `<div class="p-6 text-center text-xs text-slate-500">⏳ Menunggu pengesahan senarai finalis daripada Ketua Juri.</div>`}
             </div>
           </div>
         </div>
@@ -9420,9 +9746,12 @@ function executeSelectiveReset(e) {
       state.kehadiranVenue = [];
       state.venues.forEach(v => { v.penonton = 0; });
       state.peserta.forEach(p => {
+        p.lapor_diri_akhir = false;
+        p.masa_lapor_diri = '';
         p.hadir_akhir = false;
         p.masa_hadir_akhir = '';
         p.tarikh_hadir_akhir = '';
+        p.disahkan_hadir_oleh = '';
       });
       ui.checkedInVenues = {};
       ui.visitorProfile = { visitor_id: '', nama: '', kategori: 'Guru / Warga Sekolah', kod_org: '', organisasi: '', daerah: '', negeri: '', email: '' };
