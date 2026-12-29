@@ -1026,6 +1026,40 @@ const INITIAL_STATE = {
     }
   ],
 
+  // Pengesahan_Finalis_Awal (Rantaian Pengesahan Senarai Finalis Top-K Pusingan Awal -> Cetakan A4 -> Ketua Urusetia)
+  pengesahanFinalisAwal: {
+    CAT_IN: {
+      status: 'DISERAH_KEPADA_URUSETIA', // 'MENUNGGU_JURI' | 'PERLU_SAH_KETUA_JURI' | 'DISERAH_KEPADA_URUSETIA' | 'DICETAK_FINALIS'
+      no_rujukan: 'FIN-KOL27-IN-01',
+      disahkan_oleh: 'Prof. Madya Dr. Razak bin Mansor (Ketua Juri)',
+      masa_disahkan: '12 Ogos 2027 · 01:45 PTG',
+      catatan_ketua_juri: 'Senarai Top-3 Finalis Inovasi Pendidikan disemak berdasarkan purata markah Pusingan Awal dan disahkan layak ke Pusingan Akhir di Dewan Besar.',
+      diserahkan_oleh: '',
+      masa_cetak: '',
+      bil_cetak: 0
+    },
+    CAT_KT: {
+      status: 'PERLU_SAH_KETUA_JURI',
+      no_rujukan: 'FIN-KOL27-KT-01',
+      disahkan_oleh: '',
+      masa_disahkan: '',
+      catatan_ketua_juri: '',
+      diserahkan_oleh: '',
+      masa_cetak: '',
+      bil_cetak: 0
+    },
+    CAT_AT: {
+      status: 'MENUNGGU_JURI',
+      no_rujukan: 'FIN-KOL27-AT-01',
+      disahkan_oleh: '',
+      masa_disahkan: '',
+      catatan_ketua_juri: '',
+      diserahkan_oleh: '',
+      masa_cetak: '',
+      bil_cetak: 0
+    }
+  },
+
   // Keputusan_Rasmi (Rantaian Pengesahan Ketua Juri -> Serahan Ketua Urusetia -> Cetakan MC)
   keputusanRasmi: {
     CAT_IN: {

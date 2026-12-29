@@ -89,6 +89,7 @@ const ui = {
   mcPrintOrder: 'MC_SUSPEN', // 'MC_SUSPEN' (Ketiga -> Johan) | 'RANKING' (Johan -> Ketiga)
   mcShowScores: false,
   mcPreviewKatId: null,
+  finalisPrintShowScores: false,
 
   // Panel Super Admin
   adminPanelTab: 'users', // 'users' | 'venues' | 'operasi' | 'urusetia' | 'moderasi' | 'news' | 'edisi'
@@ -2835,12 +2836,69 @@ function checkAutoReadyForKetuaJuri(katId) {
   }
 }
 
-function getKetuaJuriPendingApprovalCount() {
+function getFinalisAwalRecord(katId) {
+  if (!state.pengesahanFinalisAwal) state.pengesahanFinalisAwal = {};
+  if (!state.pengesahanFinalisAwal[katId]) {
+    const k = getKategori(katId);
+    state.pengesahanFinalisAwal[katId] = {
+      status: 'MENUNGGU_JURI',
+      no_rujukan: `FIN-${state.edisiAktif.edisi_id || 'KOL27'}-${k?.kod || katId}-01`,
+      disahkan_oleh: '',
+      masa_disahkan: '',
+      catatan_ketua_juri: '',
+      diserahkan_oleh: '',
+      masa_cetak: '',
+      bil_cetak: 0
+    };
+  }
+  return state.pengesahanFinalisAwal[katId];
+}
+
+function getCategoryAwalRanked(katId) {
+  const kat = getKategori(katId);
+  const eligible = state.peserta
+    .filter(p => p.kategori_id === katId && p.status_semakan !== 'DIBATALKAN' && p.status_semakan !== 'TARIK_DIRI')
+    .map(p => ({
+      ...p,
+      avgAwal: calcAvg(p.markah_awal_juri),
+      bilJuriAwal: p.markah_awal_juri.length
+    }))
+    .sort((a, b) => (b.avgAwal ?? -1) - (a.avgAwal ?? -1));
+
+  const kuota = kat?.kuota_finalis_top_k || 3;
+  const topK = eligible.filter((p, idx) => idx < kuota && p.avgAwal !== null);
+  const scoredCount = eligible.filter(p => p.avgAwal !== null).length;
+  let hasCutoffTie = false;
+  if (eligible.length > kuota && eligible[kuota - 1]?.avgAwal !== null && eligible[kuota]?.avgAwal !== null) {
+    if (eligible[kuota - 1].avgAwal.toFixed(2) === eligible[kuota].avgAwal.toFixed(2)) {
+      hasCutoffTie = true;
+    }
+  }
+  return { eligible, topK, kuota, scoredCount, allScored: eligible.length > 0 && scoredCount === eligible.length, hasCutoffTie };
+}
+
+function getKetuaJuriPendingAwalCount() {
+  return state.kategori.filter(k => getFinalisAwalRecord(k.kategori_id).status === 'PERLU_SAH_KETUA_JURI').length;
+}
+
+function getKetuaJuriPendingAkhirCount() {
   return state.kategori.filter(k => getKeputusanRecord(k.kategori_id).status === 'PERLU_SAH_KETUA_JURI').length;
 }
 
-function getKetuaUrusetiaPendingMcCount() {
+function getKetuaJuriPendingApprovalCount() {
+  return getKetuaJuriPendingAwalCount() + getKetuaJuriPendingAkhirCount();
+}
+
+function getKetuaUrusetiaPendingAwalCount() {
+  return state.kategori.filter(k => getFinalisAwalRecord(k.kategori_id).status === 'DISERAH_KEPADA_URUSETIA').length;
+}
+
+function getKetuaUrusetiaPendingAkhirCount() {
   return state.kategori.filter(k => getKeputusanRecord(k.kategori_id).status === 'DISERAH_KEPADA_URUSETIA').length;
+}
+
+function getKetuaUrusetiaPendingMcCount() {
+  return getKetuaUrusetiaPendingAwalCount() + getKetuaUrusetiaPendingAkhirCount();
 }
 
 function getRankMedalLabel(idx) {
@@ -2851,36 +2909,42 @@ function getRankMedalLabel(idx) {
 }
 
 function renderKetuaJuriActionDashboard(embeddedInAdmin = false) {
+  const pendingAwalKats = state.kategori.filter(k => getFinalisAwalRecord(k.kategori_id).status === 'PERLU_SAH_KETUA_JURI');
+  const handedAwalKats = state.kategori.filter(k => {
+    const st = getFinalisAwalRecord(k.kategori_id).status;
+    return st === 'DISERAH_KEPADA_URUSETIA' || st === 'DICETAK_FINALIS';
+  });
   const pendingKats = state.kategori.filter(k => getKeputusanRecord(k.kategori_id).status === 'PERLU_SAH_KETUA_JURI');
   const handedKats = state.kategori.filter(k => {
     const st = getKeputusanRecord(k.kategori_id).status;
     return st === 'DISERAH_KEPADA_URUSETIA' || st === 'DICETAK_MC';
   });
   const waitingKats = state.kategori.filter(k => getKeputusanRecord(k.kategori_id).status === 'MENUNGGU_JURI');
+  const totalPending = pendingAwalKats.length + pendingKats.length;
 
   return `
   <div class="space-y-6">
-    <!-- 1. BANNER BALLOON NOTIFIKASI KETUA JURI -->
-    ${pendingKats.length > 0 ? `
+    <!-- 1. BANNER BALLOON NOTIFIKASI KETUA JURI (PUSINGAN AWAL FINALIS + PUSINGAN AKHIR 50/50) -->
+    ${totalPending > 0 ? `
       <div class="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#111318] via-neutral-900 to-amber-950 text-white border-2 border-amber-400 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div class="flex items-start gap-3">
           <div class="relative p-2.5 rounded-xl bg-red-600/25 border border-red-400/60 shrink-0">
             <i data-lucide="bell-ring" class="w-5 h-5 text-amber-300"></i>
-            <span class="balloon-badge absolute -top-2 -right-2">${pendingKats.length}</span>
+            <span class="balloon-badge absolute -top-2 -right-2">${totalPending}</span>
           </div>
           <div>
-            <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Notifikasi Tindakan Ketua Juri</div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Notifikasi Tindakan Ketua Juri · Pusingan Awal &amp; Pusingan Akhir</div>
             <h3 class="font-heading font-extrabold text-base sm:text-lg">
-              ${pendingKats.length} Kategori Telah Selesai Penjurian &amp; Menunggu Pengesahan Anda!
+              ${totalPending} Pengesahan Menunggu Tindakan Anda (${pendingAwalKats.length} Senarai Finalis Awal · ${pendingKats.length} Keputusan Akhir 50/50)
             </h3>
             <p class="text-xs text-slate-300 mt-0.5">
-              Semak senarai keputusan 50/50 di bawah, kemudian klik <strong>Sahkan &amp; Serah kepada Ketua Urusetia</strong> supaya Ketua Urusetia menerima notifikasi untuk mencetak skrip MC.
+              Semak senarai <strong>Finalis Top-K (Pusingan Awal)</strong> dan <strong>Keputusan 50/50 (Pusingan Akhir)</strong> di bawah, cetak untuk tandatangan rasmi jika perlu, dan sahkan untuk serahan terus ke Ketua Urusetia.
             </p>
           </div>
         </div>
         <div class="text-right shrink-0">
           <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-600 text-white font-mono-code text-xs font-extrabold">
-            ● ${pendingKats.length} PERLU DISAHKAN
+            ● ${totalPending} PERLU DISAHKAN
           </span>
         </div>
       </div>
@@ -2889,8 +2953,8 @@ function renderKetuaJuriActionDashboard(embeddedInAdmin = false) {
         <div class="flex items-center gap-2.5 text-sm font-bold">
           <span class="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center">✔</span>
           <div>
-            <div>Semua kategori yang selesai penjurian telah disahkan oleh Ketua Juri!</div>
-            <div class="text-xs font-normal text-emerald-800">Keputusan rasmi yang disahkan kini berada di Dashboard Tindakan Ketua Urusetia untuk cetakan skrip MC.</div>
+            <div>Semua Senarai Finalis (Pusingan Awal) &amp; Keputusan Akhir yang selesai telah disahkan oleh Ketua Juri!</div>
+            <div class="text-xs font-normal text-emerald-800">Anda masih boleh mencetak/muat turun PDF 1 muka surat A4 bagi dokumen rasmi di bawah.</div>
           </div>
         </div>
       </div>
@@ -2898,25 +2962,151 @@ function renderKetuaJuriActionDashboard(embeddedInAdmin = false) {
 
     <!-- 2. VISUAL RANTAIAN PENGESAHAN 3 LANGKAH -->
     <div class="grid sm:grid-cols-3 gap-3 text-xs">
-      <div class="academic-card p-3.5 border-l-4 border-emerald-500">
-        <div class="font-mono-code text-[10px] font-bold text-emerald-700">LANGKAH 1 · PANEL JURI</div>
-        <div class="font-heading font-bold text-sm text-[#111318] mt-0.5">Pemarkahan 50/50 Selesai</div>
-        <div class="text-slate-500 mt-0.5">${pendingKats.length + handedKats.length} / ${state.kategori.length} kategori selesai dinilai</div>
+      <div class="academic-card p-3.5 border-l-4 ${pendingAwalKats.length ? 'border-red-600 bg-amber-50/40' : 'border-emerald-500'}">
+        <div class="flex items-center justify-between">
+          <span class="font-mono-code text-[10px] font-bold ${pendingAwalKats.length ? 'text-red-700' : 'text-emerald-700'}">PUSINGAN AWAL · FINALIS TOP-K</span>
+          ${pendingAwalKats.length ? `<span class="balloon-badge">${pendingAwalKats.length}</span>` : ''}
+        </div>
+        <div class="font-heading font-bold text-sm text-[#111318] mt-0.5">Pengesahan &amp; Cetakan Finalis</div>
+        <div class="text-slate-500 mt-0.5">${pendingAwalKats.length} perlu disahkan · ${handedAwalKats.length} telah disahkan</div>
       </div>
       <div class="academic-card p-3.5 border-l-4 ${pendingKats.length ? 'border-red-600 bg-amber-50/40' : 'border-emerald-500'}">
         <div class="flex items-center justify-between">
-          <span class="font-mono-code text-[10px] font-bold ${pendingKats.length ? 'text-red-700' : 'text-emerald-700'}">LANGKAH 2 · KETUA JURI</span>
+          <span class="font-mono-code text-[10px] font-bold ${pendingKats.length ? 'text-red-700' : 'text-emerald-700'}">PUSINGAN AKHIR · KEPUTUSAN 50/50</span>
           ${pendingKats.length ? `<span class="balloon-badge">${pendingKats.length}</span>` : ''}
         </div>
-        <div class="font-heading font-bold text-sm text-[#111318] mt-0.5">Pengesahan Rasmi Ketua Juri</div>
-        <div class="text-slate-500 mt-0.5">${pendingKats.length ? `${pendingKats.length} kategori menunggu pengesahan anda` : 'Semua kategori sedia telah disahkan'}</div>
+        <div class="font-heading font-bold text-sm text-[#111318] mt-0.5">Pengesahan Keputusan Muktamad</div>
+        <div class="text-slate-500 mt-0.5">${pendingKats.length} perlu disahkan · ${handedKats.length} telah diserahkan</div>
       </div>
       <div class="academic-card p-3.5 border-l-4 border-[#111318]">
-        <div class="font-mono-code text-[10px] font-bold text-[#A16207]">LANGKAH 3 · KETUA URUSETIA &amp; MC</div>
-        <div class="font-heading font-bold text-sm text-[#111318] mt-0.5">Serahan &amp; Cetakan Skrip MC</div>
-        <div class="text-slate-500 mt-0.5">${handedKats.length} kategori diserahkan (${handedKats.filter(k => getKeputusanRecord(k.kategori_id).status === 'DICETAK_MC').length} telah dicetak MC)</div>
+        <div class="font-mono-code text-[10px] font-bold text-[#A16207]">KETUA URUSETIA · CETAKAN RASMI A4</div>
+        <div class="font-heading font-bold text-sm text-[#111318] mt-0.5">Cetakan Finalis &amp; Skrip MC</div>
+        <div class="text-slate-500 mt-0.5">${handedAwalKats.length} senarai finalis · ${handedKats.length} skrip MC diserahkan</div>
       </div>
     </div>
+
+    <!-- 2B. SEKSYEN A: PENGESAHAN SENARAI FINALIS PUSINGAN AWAL (TOP-K) -->
+    ${pendingAwalKats.length ? `
+      <div class="space-y-5">
+        <h3 class="font-heading font-extrabold text-lg text-[#111318] flex items-center gap-2">
+          <span>★ Pusingan Awal: Senarai Finalis Menunggu Pengesahan Ketua Juri</span>
+          <span class="balloon-badge">${pendingAwalKats.length}</span>
+        </h3>
+        ${pendingAwalKats.map(k => {
+          const rec = getFinalisAwalRecord(k.kategori_id);
+          const info = getCategoryAwalRanked(k.kategori_id);
+          const venueAkhir = getVenue(k.venue_akhir_id || 'V6');
+          return `
+            <form onsubmit="handleApproveFinalisAwalKetuaJuri(event, '${k.kategori_id}')" class="academic-card overflow-hidden border-2 border-sky-500 shadow-lg">
+              <div class="perak-tristripe"></div>
+              <div class="kalumpang-pattern-dark text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="flex flex-wrap items-center gap-2 mb-1">
+                    <span class="px-2.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-extrabold">★ PUSINGAN AWAL · PERLU SAH FINALIS</span>
+                    <span class="font-mono-code text-[11px] text-amber-300 font-bold">${esc(rec.no_rujukan)}</span>
+                  </div>
+                  <h4 class="font-heading font-extrabold text-lg">${esc(k.nama)} — Pengesahan Senarai Top-${info.kuota} Finalis ke Pusingan Akhir</h4>
+                  <div class="text-[11px] text-slate-300 mt-0.5">Venue Pusingan Akhir: <strong>${esc(venueAkhir?.nama || 'Venue 6')} (${esc(venueAkhir?.lokasi || 'Dewan Besar')})</strong></div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="openFinalisAwalPrintModal('${k.kategori_id}')" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-amber-400/50 text-amber-200 text-[11px] font-extrabold">
+                    🖨 Pratonton / Cetak A4
+                  </button>
+                  <span class="px-3 py-1.5 rounded-lg bg-amber-400 text-[#111318] font-mono-code text-xs font-extrabold">
+                    Top-${info.topK.length} / ${info.eligible.length} Layak
+                  </span>
+                </div>
+              </div>
+
+              ${info.hasCutoffTie ? `
+                <div class="px-5 py-3 bg-amber-50 border-b border-amber-300 text-xs font-bold text-amber-950">
+                  ⚠ Perhatian Ketua Juri: Terdapat markah seri (tie) pada garisan pemotongan Top-${info.kuota}. Sila nyatakan catatan pengesahan tie-break di bawah.
+                </div>
+              ` : ''}
+
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-[#F8F7F4] text-slate-600 uppercase text-[11px] border-b border-slate-200">
+                    <tr>
+                      <th class="px-4 py-2.5">Rank</th>
+                      <th class="px-4 py-2.5">Peserta, Sekolah &amp; Tajuk</th>
+                      <th class="px-4 py-2.5 text-center whitespace-nowrap">Venue Awal</th>
+                      <th class="px-4 py-2.5 text-right whitespace-nowrap">Purata Awal</th>
+                      <th class="px-4 py-2.5 text-center whitespace-nowrap">Status Finalis</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${info.eligible.map((p, idx) => {
+                      const isTop = idx < info.kuota && p.avgAwal !== null;
+                      return `
+                        <tr class="${isTop ? 'bg-amber-50/75' : 'bg-white text-slate-500'}">
+                          <td class="px-4 py-2.5 font-mono-code font-extrabold">#${idx + 1}</td>
+                          <td class="px-4 py-2.5">
+                            <div class="font-bold ${isTop ? 'text-[#111318]' : 'text-slate-600'}">${esc(p.nama_ketua)} <span class="font-mono-code text-[10px] text-[#A16207]">(${esc(p.peserta_id)})</span></div>
+                            <div class="text-[11px] text-slate-500">${esc(p.organisasi)}${p.ahli?.length ? ` · Ahli: ${esc(p.ahli.join(', '))}` : ''}</div>
+                            <div class="text-[11px] text-slate-500 line-clamp-1">${esc(p.tajuk)}</div>
+                          </td>
+                          <td class="px-4 py-2.5 text-center font-mono-code text-[11px] font-bold">${esc(p.venue_awal_id)}</td>
+                          <td class="px-4 py-2.5 text-right font-mono-code font-extrabold text-sm">${p.avgAwal !== null ? p.avgAwal.toFixed(2) : '—'} <span class="text-[10px] text-slate-400 font-normal">(${p.bilJuriAwal}j)</span></td>
+                          <td class="px-4 py-2.5 text-center whitespace-nowrap">
+                            ${isTop
+                              ? `<span class="px-2.5 py-0.5 rounded-full bg-[#111318] text-amber-300 font-extrabold text-[10px]">★ LAYAK FINALIS</span>`
+                              : `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-semibold">Tidak Layak</span>`}
+                          </td>
+                        </tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="p-5 bg-[#F8F7F4] border-t border-slate-200 space-y-3">
+                <div>
+                  <label class="block text-xs font-bold text-slate-700 mb-1">Catatan Pengesahan Senarai Finalis Pusingan Awal (Pilihan)</label>
+                  <input id="kj-awal-note-${k.kategori_id}" type="text" placeholder="Contoh: Senarai Top-${info.kuota} finalis disemak purata markah Pusingan Awal dan disahkan layak ke Pusingan Akhir." class="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs" />
+                </div>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <label class="flex items-center gap-2 text-xs font-bold text-[#111318] cursor-pointer">
+                    <input id="kj-awal-chk-${k.kategori_id}" type="checkbox" required class="w-4 h-4 accent-[#111318]" />
+                    <span>Saya mengesahkan senarai <strong>Top-${info.topK.length} Finalis ${esc(k.nama)}</strong> ini layak ke Pusingan Akhir untuk cetakan &amp; serahan kepada Ketua Urusetia.</span>
+                  </label>
+                  <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-xs whitespace-nowrap shadow-md">
+                    ✔ Sahkan Finalis &amp; Serah ke Ketua Urusetia →
+                  </button>
+                </div>
+              </div>
+            </form>`;
+        }).join('')}
+      </div>
+    ` : ''}
+
+    <!-- 2C. REKOD SENARAI FINALIS PUSINGAN AWAL YANG SUDAH DISAHKAN (BOLEH CETAK A4 / PDF) -->
+    ${handedAwalKats.length ? `
+      <div class="space-y-3">
+        <h3 class="font-heading font-bold text-base text-[#111318]">✔ Senarai Finalis Pusingan Awal Telah Disahkan (${handedAwalKats.length})</h3>
+        <div class="grid md:grid-cols-2 gap-4">
+          ${handedAwalKats.map(k => {
+            const rec = getFinalisAwalRecord(k.kategori_id);
+            const info = getCategoryAwalRanked(k.kategori_id);
+            return `
+              <div class="academic-card p-4 border-l-4 ${rec.status === 'DICETAK_FINALIS' ? 'border-emerald-600' : 'border-sky-500'} space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-mono-code text-[10px] font-bold text-[#A16207]">${esc(rec.no_rujukan)} · PUSINGAN AWAL</span>
+                  <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${rec.status === 'DICETAK_FINALIS' ? 'bg-emerald-100 text-emerald-900' : 'bg-sky-100 text-sky-900'}">
+                    ${rec.status === 'DICETAK_FINALIS' ? `✔ Dicetak & Disahkan (${rec.bil_cetak}×)` : '📨 Diserah ke Ketua Urusetia'}
+                  </span>
+                </div>
+                <div class="font-heading font-extrabold text-base text-[#111318]">${esc(k.nama)} (Top-${info.topK.length} Finalis)</div>
+                <div class="text-[11px] text-slate-500">Disahkan oleh ${esc(rec.disahkan_oleh)} · ${esc(rec.masa_disahkan)}</div>
+                <div class="pt-1">
+                  <button type="button" onclick="openFinalisAwalPrintModal('${k.kategori_id}')" class="px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-neutral-800 text-amber-300 text-[11px] font-extrabold">
+                    🖨 Pratonton / Download PDF Finalis (A4)
+                  </button>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </div>
+    ` : ''}
 
     <!-- 3. SENARAI KEPUTUSAN MENUNGGU PENGESAHAN KETUA JURI -->
     ${pendingKats.length ? `
@@ -3056,6 +3246,257 @@ function renderKetuaJuriActionDashboard(embeddedInAdmin = false) {
   </div>`;
 }
 
+function handleApproveFinalisAwalKetuaJuri(e, katId) {
+  e.preventDefault();
+  if (!hasRole('KETUA_JURI', 'SUPER_ADMIN')) return;
+  const user = getSsoUser();
+  const kat = getKategori(katId);
+  const rec = getFinalisAwalRecord(katId);
+  const info = getCategoryAwalRanked(katId);
+  const noteEl = document.getElementById(`kj-awal-note-${katId}`);
+  const catatan = noteEl ? noteEl.value.trim() : '';
+
+  // Kemaskini flag layak_akhir mengikut Top-K rasmi yang disahkan
+  const topIds = new Set(info.topK.map(p => p.peserta_id));
+  state.peserta.filter(p => p.kategori_id === katId).forEach(p => {
+    p.layak_akhir = topIds.has(p.peserta_id);
+    if (p.layak_akhir && !p.venue_akhir_id) p.venue_akhir_id = kat.venue_akhir_id || 'V6';
+  });
+
+  rec.status = 'DISERAH_KEPADA_URUSETIA';
+  rec.disahkan_oleh = `${user.nama} (${user.juri_gelaran || 'Ketua Juri'})`;
+  rec.masa_disahkan = `12 Ogos ${state.edisiAktif.tahun} · ${formatNowTime()}`;
+  rec.catatan_ketua_juri = catatan || `Senarai Top-${info.topK.length} Finalis Pusingan Awal bagi ${kat.nama} disemak dan disahkan oleh Ketua Juri.`;
+
+  recordAudit('PENJURIAN', 'SAH_FINALIS_AWAL_KETUA_JURI', `${rec.disahkan_oleh} mengesahkan senarai Top-${info.topK.length} Finalis Pusingan Awal ${kat.nama} (${rec.no_rujukan}) & menyerahkan kepada Ketua Urusetia.`);
+  renderChrome();
+  renderCurrentPage();
+  showToast(`✔ Senarai Top-${info.topK.length} Finalis ${kat.nama} (${rec.no_rujukan}) disahkan & diserahkan kepada Ketua Urusetia untuk cetakan rasmi A4!`);
+}
+
+function buildOfficialFinalisAwalSheetHtml(katId) {
+  const ed = state.edisiAktif;
+  const kat = getKategori(katId);
+  const rec = getFinalisAwalRecord(katId);
+  const info = getCategoryAwalRanked(katId);
+  const venueAkhir = getVenue(kat.venue_akhir_id || 'V6') || state.venues[0];
+  const user = getSsoUser();
+  const kjUser = state.ssoProfiles.find(u => u.peranan.includes('KETUA_JURI'));
+  const kuUser = state.ssoProfiles.find(u => u.peranan.includes('KETUA_URUSETIA'));
+  const kjName = (rec.disahkan_oleh || kjUser?.nama || 'Ketua Juri').replace(/\s*\(Ketua Juri\)\s*$/i, '');
+  const kuName = (rec.diserahkan_oleh || kuUser?.nama || user.nama || 'Ketua Urusetia').replace(/\s*\((Ketua Urusetia|Super Admin)\)\s*$/i, '');
+  const isApproved = rec.status === 'DISERAH_KEPADA_URUSETIA' || rec.status === 'DICETAK_FINALIS';
+
+  return `
+  <div class="bg-white text-[#111318] border border-slate-300 rounded-xl overflow-hidden">
+    <div class="perak-tristripe"></div>
+    <div class="px-5 py-3.5 border-b-2 border-[#111318] flex items-start justify-between gap-3">
+      <div class="flex items-start gap-3">
+        <div class="p-1.5 rounded-xl bg-[#111318] shrink-0">${KALUMPANG_SVG(30, '#FACC15')}</div>
+        <div>
+          <div class="text-[9px] font-extrabold uppercase tracking-widest text-[#A16207]">${esc(ed.anjuran)}</div>
+          <h2 class="font-heading text-base sm:text-lg font-extrabold text-[#111318] leading-tight">SENARAI RASMI FINALIS LAYAK KE PUSINGAN AKHIR</h2>
+          <div class="text-xs font-bold text-slate-700">${esc(ed.nama_program)} (${ed.tahun}) · Kategori: ${esc(kat.nama)} (Top-${info.topK.length})</div>
+          <div class="text-[10px] text-slate-500">${esc(ed.dikuasakan_oleh)}</div>
+        </div>
+      </div>
+      <div class="text-right shrink-0 space-y-0.5">
+        <span class="inline-block px-2 py-0.5 rounded ${isApproved ? 'bg-emerald-700' : 'bg-amber-600'} text-white text-[9px] font-extrabold tracking-wider">
+          ${isApproved ? 'DISAHKAN KETUA JURI' : 'DRAF SEMAKAN KETUA JURI'}
+        </span>
+        <div class="font-mono-code text-[11px] font-bold text-[#111318]">Ruj: ${esc(rec.no_rujukan)}</div>
+        <div class="text-[9px] text-slate-500">Venue Akhir: ${esc(venueAkhir?.kod || 'VENUE 6')} (${esc(venueAkhir?.lokasi || 'Dewan Besar')})</div>
+      </div>
+    </div>
+
+    <div class="px-5 py-3.5 space-y-3">
+      <div class="px-3.5 py-2 rounded-lg bg-amber-50/80 border border-amber-300 text-[11px] text-amber-950 flex flex-wrap items-center justify-between gap-2">
+        <span><strong>★ Pusingan Akhir:</strong> ${esc(venueAkhir?.nama || 'Venue 6')} (${esc(venueAkhir?.lokasi || 'Dewan Besar')}) · Tarikh: <strong>${esc(ed.tarikh_hari_akhir || '13 Ogos 2027')}</strong></span>
+        <span class="font-mono-code font-bold">Jumlah Finalis: ${info.topK.length} Penyertaan</span>
+      </div>
+
+      <div class="border border-slate-300 rounded-xl overflow-hidden">
+        <table class="w-full text-left text-[11px]">
+          <thead class="bg-[#111318] text-amber-300 uppercase text-[10px]">
+            <tr>
+              <th class="px-3 py-2 text-center w-10">Bil</th>
+              <th class="px-3 py-2 whitespace-nowrap">ID Finalis</th>
+              <th class="px-3 py-2">Ketua Pembentang &amp; Ahli</th>
+              <th class="px-3 py-2">Sekolah / Organisasi</th>
+              <th class="px-3 py-2">Tajuk Pembentangan</th>
+              ${ui.finalisPrintShowScores ? `<th class="px-3 py-2 text-right whitespace-nowrap">Purata Awal</th>` : ''}
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200">
+            ${info.topK.map((p, idx) => `
+              <tr class="${idx % 2 === 0 ? 'bg-white' : 'bg-[#F8F7F4]'}">
+                <td class="px-3 py-2.5 text-center font-mono-code font-extrabold text-[#111318]">${idx + 1}</td>
+                <td class="px-3 py-2.5 font-mono-code font-extrabold text-[#A16207] whitespace-nowrap">${esc(p.peserta_id)}</td>
+                <td class="px-3 py-2.5">
+                  <div class="font-bold text-[#111318]">${esc(p.nama_ketua)}</div>
+                  ${p.ahli?.length ? `<div class="text-[10px] text-slate-500">Ahli: ${esc(p.ahli.join(', '))}</div>` : ''}
+                </td>
+                <td class="px-3 py-2.5 font-semibold text-slate-700">${esc(p.organisasi)}</td>
+                <td class="px-3 py-2.5 text-slate-700 leading-snug">${esc(p.tajuk)}</td>
+                ${ui.finalisPrintShowScores ? `<td class="px-3 py-2.5 text-right font-mono-code font-extrabold text-[#111318] whitespace-nowrap">${p.avgAwal !== null ? p.avgAwal.toFixed(2) : '—'}</td>` : ''}
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      ${rec.catatan_ketua_juri ? `
+        <div class="px-3.5 py-2 rounded-lg bg-[#F8F7F4] border border-slate-200 text-[11px] text-slate-700">
+          <strong>Catatan Pengesahan Ketua Juri:</strong> ${esc(rec.catatan_ketua_juri)}
+        </div>
+      ` : ''}
+    </div>
+
+    <!-- BLOK TANDATANGAN PENGESAHAN KETUA JURI & KETUA URUSETIA -->
+    <div class="px-5 py-4 bg-[#F8F7F4] border-t-2 border-[#111318] grid grid-cols-2 gap-8 text-[11px]">
+      <div class="flex flex-col justify-between space-y-1.5">
+        <div class="text-[9px] font-extrabold uppercase tracking-wider text-slate-600">1. Disahkan Oleh (Ketua Juri)</div>
+        <div class="pt-9 border-b border-dashed border-slate-600"></div>
+        <div class="space-y-0.5 pt-0.5">
+          <div class="text-[9px] text-slate-500">Tandatangan &amp; Cop Rasmi Ketua Juri</div>
+          <div class="font-heading font-extrabold text-xs text-[#111318]">${esc(kjName)}</div>
+          <div class="text-[10px] font-semibold text-slate-700">Ketua Juri · Panel Penjurian ${esc(ed.nama_program)}</div>
+          <div class="font-mono-code text-[9px] ${isApproved ? 'text-emerald-700' : 'text-amber-700'} font-semibold">
+            ${isApproved ? `✔ Sah Sistem: ${esc(rec.masa_disahkan)}` : '⏳ Menunggu Pengesahan Digital Sistem'}
+          </div>
+        </div>
+      </div>
+      <div class="flex flex-col justify-between space-y-1.5 border-l border-slate-300 pl-6">
+        <div class="text-[9px] font-extrabold uppercase tracking-wider text-slate-600">2. Disemak &amp; Diterima Oleh (Ketua Urusetia)</div>
+        <div class="pt-9 border-b border-dashed border-slate-600"></div>
+        <div class="space-y-0.5 pt-0.5">
+          <div class="text-[9px] text-slate-500">Tandatangan &amp; Cop Rasmi Ketua Urusetia</div>
+          <div class="font-heading font-extrabold text-xs text-[#111318]">${esc(kuName)}</div>
+          <div class="text-[10px] font-semibold text-slate-700">Ketua Urusetia Kolokium</div>
+          <div class="font-mono-code text-[9px] text-slate-500">Tarikh / Masa Cetak: ${esc(rec.masa_cetak || formatNowTime())}</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function openFinalisAwalPrintModal(katId) {
+  if (!hasRole('KETUA_JURI', 'KETUA_URUSETIA', 'SUPER_ADMIN')) return;
+  const kat = getKategori(katId);
+  const sheetHtml = buildOfficialFinalisAwalSheetHtml(katId);
+
+  openModal(`
+    <div class="shrink-0">
+      <div class="perak-tristripe"></div>
+      <div class="kalumpang-pattern-dark text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Cetakan Rasmi 1 Muka Surat A4 · Senarai Finalis Pusingan Awal</div>
+          <h3 class="font-heading font-extrabold text-base">Pratonton Senarai Finalis — ${esc(kat.nama)}</h3>
+        </div>
+        <button type="button" onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-300">✕</button>
+      </div>
+      <div class="px-5 py-2.5 bg-[#F8F7F4] border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <span class="text-slate-600 font-semibold">Lengkap dengan ruang tandatangan <strong>Ketua Juri</strong> &amp; <strong>Ketua Urusetia</strong>.</span>
+        <label class="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+          <input type="checkbox" ${ui.finalisPrintShowScores ? 'checked' : ''} onchange="ui.finalisPrintShowScores=this.checked; openFinalisAwalPrintModal('${katId}');" class="accent-[#111318]" />
+          <span>Papar Purata Markah Awal</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-5 bg-slate-200/70">
+      <div id="finalis-awal-preview-box">${sheetHtml}</div>
+    </div>
+
+    <div class="shrink-0 px-5 py-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <span class="text-[11px] text-slate-500">Pilih <strong>Download PDF (A4)</strong> atau <strong>Cetak A4</strong> untuk pengesahan tandatangan Ketua Juri.</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700">Tutup</button>
+        <button id="btn-finalis-awal-pdf" type="button" onclick="downloadFinalisAwalPdf('${katId}')" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] text-xs font-extrabold flex items-center gap-1.5 shadow-md transition">
+          <i data-lucide="file-down" class="w-4 h-4"></i>
+          <span>Download PDF (A4)</span>
+        </button>
+        <button type="button" onclick="printFinalisAwalSheet('${katId}')" class="px-4 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold flex items-center gap-1.5 shadow-md transition">
+          <i data-lucide="printer" class="w-4 h-4"></i>
+          <span>Cetak A4</span>
+        </button>
+      </div>
+    </div>
+  `, 'max-w-4xl', true);
+}
+
+function markFinalisAwalPrinted(katId, silent = false, actionCode = 'CETAK_FINALIS_AWAL', actionVerb = 'mencetak') {
+  if (!hasRole('KETUA_JURI', 'KETUA_URUSETIA', 'SUPER_ADMIN')) return;
+  const user = getSsoUser();
+  const kat = getKategori(katId);
+  const rec = getFinalisAwalRecord(katId);
+  if (rec.status === 'DISERAH_KEPADA_URUSETIA' || rec.status === 'DICETAK_FINALIS') {
+    rec.status = 'DICETAK_FINALIS';
+  }
+  rec.diserahkan_oleh = `${user.nama} (${user.juri_gelaran || (hasRole('SUPER_ADMIN') ? 'Super Admin' : 'Ketua Urusetia')})`;
+  rec.masa_cetak = `12 Ogos ${state.edisiAktif.tahun} · ${formatNowTime()}`;
+  rec.bil_cetak = (rec.bil_cetak || 0) + 1;
+  recordAudit('PENJURIAN', actionCode, `${rec.diserahkan_oleh} ${actionVerb} Senarai Rasmi Finalis Pusingan Awal bagi ${kat.nama} (${rec.no_rujukan}, salinan #${rec.bil_cetak}).`);
+  renderChrome();
+  renderCurrentPage();
+  if (!silent) {
+    showToast(`✔ Senarai Rasmi Finalis ${kat.nama} direkodkan sebagai telah dicetak & sedia untuk pengesahan tandatangan!`);
+  }
+}
+
+function downloadFinalisAwalPdf(katId) {
+  if (!hasRole('KETUA_JURI', 'KETUA_URUSETIA', 'SUPER_ADMIN')) return;
+  const kat = getKategori(katId);
+  const rec = getFinalisAwalRecord(katId);
+  const safeRef = (rec.no_rujukan || kat.kod || 'FIN').replace(/[^A-Za-z0-9_-]+/g, '_');
+  const filename = `Senarai_Rasmi_Finalis_${safeRef}.pdf`;
+
+  markFinalisAwalPrinted(katId, true, 'MUAT_TURUN_PDF_FINALIS', 'memuat turun PDF A4');
+
+  const sourceEl = document.getElementById('finalis-awal-preview-box');
+  const btn = document.getElementById('btn-finalis-awal-pdf');
+
+  if (typeof window.html2pdf === 'function' && sourceEl) {
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span>⏳ Menjana PDF (1 Page A4)...</span>';
+    }
+    sourceEl.innerHTML = buildOfficialFinalisAwalSheetHtml(katId);
+    exportSinglePageA4Pdf(sourceEl, filename, 8)
+      .then(() => {
+        showToast(`⬇ Fail PDF Senarai Finalis "${filename}" (1 muka surat A4) berjaya dimuat turun!`);
+      })
+      .catch(() => {
+        showToast('Gunakan butang "Cetak A4" → Save as PDF untuk simpan senarai finalis.', 'warn');
+      })
+      .finally(() => {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<i data-lucide="file-down" class="w-4 h-4"></i><span>Download PDF (A4)</span>';
+          refreshIcons();
+        }
+      });
+  } else {
+    const printHost = document.getElementById('print-mc-sheet');
+    if (printHost) printHost.innerHTML = buildOfficialFinalisAwalSheetHtml(katId);
+    showToast(`Pilih "Save as PDF" pada tetingkap cetakan untuk simpan "${filename}".`, 'warn');
+    setTimeout(() => { try { window.print(); } catch (e) {} }, 120);
+  }
+}
+
+function printFinalisAwalSheet(katId) {
+  if (!hasRole('KETUA_JURI', 'KETUA_URUSETIA', 'SUPER_ADMIN')) return;
+  markFinalisAwalPrinted(katId, true, 'CETAK_FINALIS_AWAL', 'mencetak A4');
+  const printHost = document.getElementById('print-mc-sheet');
+  if (printHost) {
+    printHost.innerHTML = buildOfficialFinalisAwalSheetHtml(katId);
+  }
+  showToast(`🖨 Senarai Rasmi Finalis ${getKategori(katId).nama} dihantar ke pencetak A4!`);
+  setTimeout(() => {
+    try { window.print(); } catch (e) {}
+  }, 120);
+}
+
 function handleApproveKeputusanKetuaJuri(e, katId) {
   e.preventDefault();
   if (!hasRole('KETUA_JURI', 'SUPER_ADMIN')) return;
@@ -3077,52 +3518,123 @@ function handleApproveKeputusanKetuaJuri(e, katId) {
 }
 
 function renderKetuaUrusetiaActionDashboard() {
+  const readyAwal = state.kategori.filter(k => getFinalisAwalRecord(k.kategori_id).status === 'DISERAH_KEPADA_URUSETIA');
+  const printedAwal = state.kategori.filter(k => getFinalisAwalRecord(k.kategori_id).status === 'DICETAK_FINALIS');
   const readyForMc = state.kategori.filter(k => getKeputusanRecord(k.kategori_id).status === 'DISERAH_KEPADA_URUSETIA');
   const printedMc = state.kategori.filter(k => getKeputusanRecord(k.kategori_id).status === 'DICETAK_MC');
   const waitingKj = state.kategori.filter(k => {
     const st = getKeputusanRecord(k.kategori_id).status;
     return st === 'PERLU_SAH_KETUA_JURI' || st === 'MENUNGGU_JURI';
   });
+  const totalReady = readyAwal.length + readyForMc.length;
 
   return `
   <div class="space-y-6">
-    <!-- 1. BANNER BALLOON TINDAKAN KETUA URUSETIA (SERAHAN KEPUTUSAN UNTUK MC) -->
-    ${readyForMc.length > 0 ? `
+    <!-- 1. BANNER BALLOON TINDAKAN KETUA URUSETIA (FINALIS PUSINGAN AWAL + KEPUTUSAN AKHIR MC) -->
+    ${totalReady > 0 ? `
       <div class="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#111318] via-neutral-900 to-emerald-950 text-white border-2 border-amber-400 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div class="flex items-start gap-3">
           <div class="relative p-2.5 rounded-xl bg-red-600/25 border border-red-400/60 shrink-0">
             <i data-lucide="printer" class="w-5 h-5 text-amber-300"></i>
-            <span class="balloon-badge absolute -top-2 -right-2">${readyForMc.length}</span>
+            <span class="balloon-badge absolute -top-2 -right-2">${totalReady}</span>
           </div>
           <div>
             <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Notifikasi Tindakan Ketua Urusetia · Serahan Rasmi Ketua Juri</div>
             <h3 class="font-heading font-extrabold text-base sm:text-lg">
-              ${readyForMc.length} Keputusan Rasmi Diterima daripada Ketua Juri — Sedia Dicetak untuk MC!
+              ${totalReady} Dokumen Rasmi Diterima (${readyAwal.length} Senarai Finalis Awal · ${readyForMc.length} Skrip MC Pusingan Akhir)
             </h3>
             <p class="text-xs text-slate-300 mt-0.5">
-              Semak senarai pemenang yang telah disahkan secara rasmi oleh Ketua Juri di bawah, cetak <strong>Skrip Rasmi MC (A4)</strong> dan serahkan kepada Pengacara Majlis di pentas.
+              Cetak atau muat turun PDF 1 muka surat A4 bagi <strong>Senarai Finalis Pusingan Awal</strong> (untuk pengesahan tandatangan &amp; edaran) serta <strong>Skrip Rasmi MC Pusingan Akhir</strong>.
             </p>
           </div>
         </div>
         <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-600 text-white font-mono-code text-xs font-extrabold shrink-0">
-          ● ${readyForMc.length} SEDIA CETAK MC
+          ● ${totalReady} SEDIA CETAK A4
         </span>
       </div>
     ` : `
       <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-950 flex items-center gap-3 text-sm font-bold">
         <span class="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">✔</span>
         <div>
-          <div>Semua keputusan rasmi yang diterima daripada Ketua Juri telah dicetak &amp; diserahkan kepada MC!</div>
-          <div class="text-xs font-normal text-emerald-800">Anda masih boleh mencetak semula salinan Skrip MC pada bila-bila masa di bawah.</div>
+          <div>Semua Senarai Finalis (Pusingan Awal) &amp; Skrip MC (Pusingan Akhir) yang diterima telah dicetak!</div>
+          <div class="text-xs font-normal text-emerald-800">Anda masih boleh memuat turun PDF atau mencetak semula salinan pada bila-bila masa di bawah.</div>
         </div>
       </div>
     `}
 
-    <!-- 2. KEPUTUSAN BAHARU DITERIMA (BELUM DICETAK UNTUK MC) -->
+    <!-- 1B. SEKSYEN A: CETAKAN RASMI SENARAI FINALIS PUSINGAN AWAL (DISAHKAN KETUA JURI) -->
+    ${readyAwal.length || printedAwal.length ? `
+      <div class="space-y-4">
+        <h3 class="font-heading font-extrabold text-lg text-[#111318] flex items-center gap-2">
+          <span>★ Pusingan Awal: Cetakan Rasmi Senarai Finalis (Disahkan Ketua Juri)</span>
+          ${readyAwal.length ? `<span class="balloon-badge">${readyAwal.length}</span>` : ''}
+        </h3>
+        ${[...readyAwal, ...printedAwal].map(k => {
+          const rec = getFinalisAwalRecord(k.kategori_id);
+          const info = getCategoryAwalRanked(k.kategori_id);
+          const done = rec.status === 'DICETAK_FINALIS';
+          return `
+            <div class="academic-card overflow-hidden border-2 ${done ? 'border-emerald-300' : 'border-sky-500 shadow-lg'}">
+              <div class="perak-tristripe"></div>
+              <div class="px-5 py-4 ${done ? 'bg-emerald-950' : 'kalumpang-pattern-dark'} text-white flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="flex flex-wrap items-center gap-2 mb-1">
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${done ? 'bg-emerald-400 text-emerald-950' : 'bg-red-600 text-white'}">
+                      ${done ? `✔ DICETAK (${rec.bil_cetak}×) · FINALIS AWAL` : '🔔 BAHARU · SEDIA CETAK SENARAI FINALIS'}
+                    </span>
+                    <span class="font-mono-code text-[11px] text-amber-300 font-bold">${esc(rec.no_rujukan)}</span>
+                  </div>
+                  <h4 class="font-heading font-extrabold text-lg">${esc(k.nama)} — Top-${info.topK.length} Finalis ke Pusingan Akhir</h4>
+                  <div class="text-[11px] text-slate-300 mt-0.5">✔ Disahkan oleh: <strong>${esc(rec.disahkan_oleh)}</strong> · ${esc(rec.masa_disahkan)}</div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" onclick="openFinalisAwalPrintModal('${k.kategori_id}')" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-xs shadow-md flex items-center gap-1.5">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    <span>${done ? 'Download PDF / Cetak Semula' : 'Pratonton, Download PDF &amp; Cetak Finalis (A4)'}</span>
+                  </button>
+                  ${!done ? `
+                    <button type="button" onclick="markFinalisAwalPrinted('${k.kategori_id}')" class="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/25 font-bold text-xs">
+                      ✔ Tanda Telah Dicetak
+                    </button>
+                  ` : ''}
+                </div>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-[#F8F7F4] text-slate-600 uppercase text-[11px] border-b border-slate-200">
+                    <tr>
+                      <th class="px-4 py-2">Bil</th>
+                      <th class="px-4 py-2">ID Finalis</th>
+                      <th class="px-4 py-2">Ketua &amp; Ahli</th>
+                      <th class="px-4 py-2">Sekolah / Organisasi</th>
+                      <th class="px-4 py-2">Tajuk</th>
+                      <th class="px-4 py-2 text-right">Purata Awal</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${info.topK.map((p, idx) => `
+                      <tr class="bg-white">
+                        <td class="px-4 py-2 font-mono-code font-bold">${idx + 1}</td>
+                        <td class="px-4 py-2 font-mono-code font-bold text-[#A16207] whitespace-nowrap">${esc(p.peserta_id)}</td>
+                        <td class="px-4 py-2"><div class="font-bold text-[#111318]">${esc(p.nama_ketua)}</div>${p.ahli?.length ? `<div class="text-[10px] text-slate-500">Ahli: ${esc(p.ahli.join(', '))}</div>` : ''}</td>
+                        <td class="px-4 py-2 text-slate-700">${esc(p.organisasi)}</td>
+                        <td class="px-4 py-2 text-slate-600 max-w-xs line-clamp-1">${esc(p.tajuk)}</td>
+                        <td class="px-4 py-2 text-right font-mono-code font-extrabold">${p.avgAwal !== null ? p.avgAwal.toFixed(2) : '—'}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+    ` : ''}
+
+    <!-- 2. SEKSYEN B: KEPUTUSAN PUSINGAN AKHIR BAHARU DITERIMA (BELUM DICETAK UNTUK MC) -->
     ${readyForMc.length ? `
       <div class="space-y-4">
         <h3 class="font-heading font-extrabold text-lg text-[#111318] flex items-center gap-2">
-          <span>Tindakan Segera: Keputusan Disahkan Ketua Juri (Sedia Cetak MC)</span>
+          <span>🏆 Pusingan Akhir: Keputusan Disahkan Ketua Juri (Sedia Cetak MC)</span>
           <span class="balloon-badge">${readyForMc.length}</span>
         </h3>
         ${readyForMc.map(k => renderKuVerifiedDecisionCard(k, false)).join('')}
@@ -4188,11 +4700,16 @@ function renderKetuaJuriProgressPanel() {
       <div class="px-5 py-3.5 bg-[#111318] text-white flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 class="font-heading font-bold text-sm">Matriks Semakan Markah Semua Juri — ${esc(kat.nama)} (Pusingan Awal)</h4>
-          <p class="text-[11px] text-slate-300">Ketua Juri boleh menyemak juri mana yang telah selesai atau belum menghantar markah bagi setiap peserta.</p>
+          <p class="text-[11px] text-slate-300">Ketua Juri boleh menyemak juri mana yang telah selesai, kemaskini status semakan, serta mengesahkan &amp; mencetak senarai Finalis Top-${kat.kuota_finalis_top_k}.</p>
         </div>
-        <button onclick="promoteTopKToFinal('${kat.kategori_id}')" class="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-xs">
-          Sahkan Top-${kat.kuota_finalis_top_k} ke Akhir →
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="openFinalisAwalPrintModal('${kat.kategori_id}')" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-amber-400/50 text-amber-200 font-extrabold text-xs">
+            🖨 Cetak / PDF Senarai Finalis (A4)
+          </button>
+          <button onclick="promoteTopKToFinal('${kat.kategori_id}')" class="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-xs">
+            Sahkan Top-${kat.kuota_finalis_top_k} ke Akhir →
+          </button>
+        </div>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">
@@ -4386,9 +4903,14 @@ function promoteTopKToFinal(katId) {
   sorted.forEach((p, idx) => {
     p.layak_akhir = idx < kat.kuota_finalis_top_k && calcAvg(p.markah_awal_juri) !== null;
   });
-  recordAudit('PENJURIAN', 'SAHKAN_FINALIS', `Mengesahkan Top-${kat.kuota_finalis_top_k} bagi ${kat.nama} ke Pusingan Akhir.`);
+  const recAwal = getFinalisAwalRecord(katId);
+  if (recAwal.status === 'MENUNGGU_JURI') {
+    recAwal.status = 'PERLU_SAH_KETUA_JURI';
+  }
+  recordAudit('PENJURIAN', 'SAHKAN_FINALIS', `Mengesahkan senarai Top-${kat.kuota_finalis_top_k} bagi ${kat.nama} — sedia untuk pengesahan & cetakan rasmi Ketua Juri.`);
+  renderChrome();
   renderCurrentPage();
-  showToast(`Top-${kat.kuota_finalis_top_k} bagi ${kat.nama} disahkan ke Pusingan Akhir!`);
+  showToast(`Top-${kat.kuota_finalis_top_k} bagi ${kat.nama} dikemaskini! Sila sahkan & cetak di Dashboard Tindakan Ketua Juri.`);
 }
 
 // ==========================================================================
