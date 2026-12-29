@@ -100,6 +100,10 @@ const ui = {
   adminJuryVenueId: 'V6',
   adminEditingVenueId: null,
   adminEditingKategoriId: null,
+  pendingImportPayload: null,
+  pendingImportFilename: '',
+  selectiveResetKeys: [],
+  selectiveResetMode: 'CLEAR',
   juryBuilderSlots: [
     { gelaran: 'Ketua Juri', nama: 'Prof. Madya Dr. Razak bin Mansor', email: 'dr.razak.ketuajuri@gmail.com', organisasi: 'Fakulti Pendidikan, UPSI' },
     { gelaran: 'Juri 2', nama: 'Dr. Suraya binti Ahmad', email: 'suraya.juri2@moe-dl.edu.my', organisasi: 'IPG Kampus Ipoh' },
@@ -402,6 +406,121 @@ function formatNowTime() {
   return new Date().toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', hour12: true });
 }
 
+const STATE_STORAGE_KEY = 'kolokium_perak_state_v1';
+
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function getEditionShortPrefix() {
+  const ed = state.edisiAktif || {};
+  if (ed.kod_singkat && String(ed.kod_singkat).trim()) {
+    return String(ed.kod_singkat).trim().toUpperCase();
+  }
+  const yr = String(ed.tahun || 2027);
+  return `KOL${yr.slice(-2)}`;
+}
+
+function ensureStateDefaults(target) {
+  const fallback = deepClone(INITIAL_STATE);
+  if (!target.edisiAktif || typeof target.edisiAktif !== 'object') target.edisiAktif = fallback.edisiAktif;
+  if (!target.edisiAktif.kod_singkat) {
+    target.edisiAktif.kod_singkat = `KOL${String(target.edisiAktif.tahun || 2027).slice(-2)}`;
+  }
+  if (!Array.isArray(target.ssoProfiles) || !target.ssoProfiles.length) target.ssoProfiles = fallback.ssoProfiles;
+  if (!target.panelJuriVenue || typeof target.panelJuriVenue !== 'object') target.panelJuriVenue = {};
+  if (!Array.isArray(target.kategori)) target.kategori = [];
+  if (!Array.isArray(target.venues)) target.venues = [];
+  if (!Array.isArray(target.peserta)) target.peserta = [];
+  if (!target.rubrik || typeof target.rubrik !== 'object') target.rubrik = fallback.rubrik;
+  if (!Array.isArray(target.kehadiranVenue)) target.kehadiranVenue = [];
+  if (!Array.isArray(target.repositari)) target.repositari = [];
+  if (!Array.isArray(target.news)) target.news = [];
+  if (!Array.isArray(target.pegawai)) target.pegawai = [];
+  if (!target.pengesahanFinalisAwal || typeof target.pengesahanFinalisAwal !== 'object') target.pengesahanFinalisAwal = {};
+  if (!target.keputusanRasmi || typeof target.keputusanRasmi !== 'object') target.keputusanRasmi = {};
+  if (!Array.isArray(target.arkibEdisi)) target.arkibEdisi = [];
+  if (!Array.isArray(target.auditLogs)) target.auditLogs = [];
+  return target;
+}
+
+function syncUiReferencesAfterStateChange() {
+  if (state.kategori.length) {
+    if (!state.kategori.some(k => k.kategori_id === ui.daftarKategori)) ui.daftarKategori = state.kategori[0].kategori_id;
+    if (!state.kategori.some(k => k.kategori_id === ui.adminFilterKategori)) ui.adminFilterKategori = state.kategori[0].kategori_id;
+  }
+  if (state.venues.length) {
+    if (!state.venues.some(v => v.venue_id === ui.urusetiaSelectedVenueId)) ui.urusetiaSelectedVenueId = state.venues[0].venue_id;
+    if (!state.venues.some(v => v.venue_id === ui.adminJuryVenueId)) ui.adminJuryVenueId = state.venues[0].venue_id;
+  }
+  if (!state.peserta.some(p => p.peserta_id === ui.juriSelectedPesertaId)) {
+    ui.juriSelectedPesertaId = state.peserta[0]?.peserta_id || '';
+  }
+  if (!state.ssoProfiles.some(u => u.id === ui.currentSsoId && u.status_aktif !== false)) {
+    const adminUser = state.ssoProfiles.find(u => u.peranan?.includes('SUPER_ADMIN') && u.status_aktif !== false);
+    ui.currentSsoId = adminUser ? adminUser.id : (state.ssoProfiles[0]?.id || 'guest');
+  }
+  ui.adminEditingVenueId = null;
+  ui.adminEditingKategoriId = null;
+  ui.editingPesertaId = null;
+  ui.mcPreviewKatId = null;
+}
+
+function replaceStateData(nextStateObj) {
+  const normalized = ensureStateDefaults(deepClone(nextStateObj));
+  Object.keys(state).forEach(k => delete state[k]);
+  Object.assign(state, normalized);
+  syncUiReferencesAfterStateChange();
+}
+
+function saveStateToStorage() {
+  try {
+    localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch (err) {
+    // Jika quota penuh kerana saiz gambar/arkib besar, simpan tanpa snapshot berat arkib
+    try {
+      const compact = deepClone(state);
+      if (Array.isArray(compact.arkibEdisi) && compact.arkibEdisi.length > 3) {
+        compact.arkibEdisi = compact.arkibEdisi.slice(0, 3);
+      }
+      localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(compact));
+      return true;
+    } catch (e2) {
+      return false;
+    }
+  }
+}
+
+function loadStateFromStorage() {
+  try {
+    const raw = localStorage.getItem(STATE_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.edisiAktif) return false;
+    replaceStateData(parsed);
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
+function clearJuriOfflineStore() {
+  ui.juriScores = {};
+  ui.juriNotes = {};
+  ui.juriLocked = {};
+  ui.juriPendingSync = [];
+  ui.juriLastSavedAt = '';
+  ui.juriLastSyncedAt = '';
+  ui.juriModalOpen = false;
+  ui.juriConfirmLock = false;
+  ui.juriIntegrityChecked = false;
+  try {
+    localStorage.removeItem(JURI_OFFLINE_STORAGE_KEY);
+    localStorage.removeItem('kolokium_perak_juri_drafts');
+  } catch (e) {}
+}
+
 function recordAudit(modul, tindakan, butiran) {
   const u = getSsoUser();
   state.auditLogs.unshift({
@@ -412,6 +531,7 @@ function recordAudit(modul, tindakan, butiran) {
     tindakan,
     butiran
   });
+  saveStateToStorage();
 }
 
 function showToast(msg, type = 'success') {
@@ -459,6 +579,7 @@ function initApp() {
   document.getElementById('fab-kalumpang-icon').innerHTML = KALUMPANG_SVG(20, '#FACC15');
 
   try {
+    loadStateFromStorage();
     loadJuriOfflineStore();
     const savedVis = localStorage.getItem('kolokium_perak_visitor');
     if (savedVis) {
@@ -468,6 +589,10 @@ function initApp() {
       ui.visitorProfile = Object.assign(ui.visitorProfile, parsed);
     }
   } catch (e) {}
+
+  window.addEventListener('beforeunload', () => {
+    saveStateToStorage();
+  });
 
   // Pengesan sambungan internet sebenar pelayar (Auto-Reconnect & Auto-Sync Pemarkahan Juri)
   window.addEventListener('offline', () => {
@@ -572,7 +697,7 @@ function getNavItemsForRole(role) {
         { id: 'admin_urusetia', label: 'Pendaftaran & Statistik', icon: 'clipboard-list' },
         { id: 'admin_moderasi', label: 'Tindakan & Keputusan 50/50', icon: 'trophy', badgeCount: getKetuaJuriPendingApprovalCount() + getKetuaUrusetiaPendingMcCount() },
         { id: 'admin_news', label: 'News & Publisiti', icon: 'newspaper' },
-        { id: 'admin_edisi', label: 'Edisi, Pegawai & Audit', icon: 'settings' }
+        { id: 'admin_edisi', label: 'Edisi, Data & Audit', icon: 'settings' }
       ];
     default: // AWAM (Portal Umum — Tiada menu staf/admin/juri!)
       return [
@@ -615,6 +740,16 @@ function renderChrome() {
       <p class="text-xs text-amber-200/90 mt-0.5">${esc(ed.anjuran)}</p>
       <p class="text-xs text-slate-400 mt-0.5">${esc(ed.dikuasakan_oleh)}</p>
     `;
+  }
+
+  const footerEditionBadge = document.getElementById('footer-edition-badge');
+  if (footerEditionBadge) {
+    footerEditionBadge.textContent = `Edisi Aktif: ${ed.edisi_id || `KOL${ed.tahun}`}`;
+  }
+
+  const chatHeaderSub = document.getElementById('chatbot-header-sub');
+  if (chatHeaderSub) {
+    chatHeaderSub.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Gemini API · Sumber: Kertas Konsep ${esc(ed.tahun)}`;
   }
 
   // Kawal keterlihatan butang Mod LED (SUPER_ADMIN SAHAJA), Balloon Tindakan & ChatBot Widget (AWAM SAHAJA)
@@ -914,14 +1049,14 @@ function renderUtama() {
                 <span>Sedang Berlangsung · Dewan Besar</span>
               </span>
               <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-600/20 border border-red-500/50 text-red-300 text-[11px] font-bold">
-                <span class="live-dot"></span> ${esc(v6.status_pembentangan.replace('_', ' '))}
+                <span class="live-dot"></span> ${esc((v6?.status_pembentangan || 'REHAT').replace('_', ' '))}
               </span>
             </div>
 
             <div class="flex items-start gap-3.5 mb-4">
               ${p6 ? getAvatarHtml(p6, 'w-14 h-14') : ''}
               <div class="min-w-0">
-                <div class="text-[11px] text-amber-300 font-mono-code font-bold">${esc(v6.kod)} · ${esc(v6.kategori_nama)}</div>
+                <div class="text-[11px] text-amber-300 font-mono-code font-bold">${esc(v6?.kod || 'VENUE')} · ${esc(v6?.kategori_nama || 'Kolokium')}</div>
                 <h3 class="font-heading font-bold text-sm sm:text-base text-white leading-snug mt-0.5">
                   ${p6 ? esc(p6.tajuk) : 'Sesi Rehat / Persediaan Pembentang'}
                 </h3>
@@ -1870,7 +2005,7 @@ function handleDaftarSubmit(e) {
   const kat = getKategori(ui.daftarKategori);
   const katMode = getKategoriModeBadge(kat);
   const existingInKat = state.peserta.filter(p => p.kategori_id === kat.kategori_id).length;
-  const newId = `KOL27-${kat.kod}-${String(existingInKat + 1).padStart(3, '0')}`;
+  const newId = `${getEditionShortPrefix()}-${kat.kod}-${String(existingInKat + 1).padStart(3, '0')}`;
   const nama = document.getElementById('f-nama').value.trim();
   const emailKetua = document.getElementById('f-email').value.trim().toLowerCase();
   const noTel = document.getElementById('f-tel').value.trim();
@@ -5699,6 +5834,7 @@ function getStatusPillHtml(status) {
 }
 
 function renderDashboardVenueCard(v, isHero) {
+  if (!v) return '';
   const p = v.peserta_semasa_id ? getPeserta(v.peserta_semasa_id) : null;
   const pNext = v.peserta_seterusnya_id ? getPeserta(v.peserta_seterusnya_id) : null;
   const currentAgenda = (v.aturcara || []).find(a => a.status === 'SEMASA');
@@ -6244,7 +6380,7 @@ function saveAddPresenter(e, venueId) {
   const v = getVenue(venueId);
   const kat = getKategori(v.kategori_id);
   const count = state.peserta.filter(p => p.kategori_id === kat.kategori_id).length + 1;
-  const newId = `KOL27-${kat.kod}-${String(count).padStart(3, '0')}`;
+  const newId = `${getEditionShortPrefix()}-${kat.kod}-${String(count).padStart(3, '0')}`;
   const nama = document.getElementById('np-nama').value.trim();
   const initials = nama.split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || 'PB';
 
@@ -7589,6 +7725,36 @@ function renderSuperAdmin() {
       </div>
     </div>
 
+    <!-- BAR PINTASAN PANTAS PENGURUSAN DATA & KITARAN TAHUNAN SUPER ADMIN -->
+    <div class="academic-card p-3 sm:p-3.5 bg-[#111318] text-white border border-amber-400/35 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2 text-xs">
+        <span class="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-300 font-mono-code font-bold text-[11px]">${esc(state.edisiAktif.edisi_id)}</span>
+        <span class="text-slate-300 font-medium hidden sm:inline">Kawalan Data &amp; Edisi Tahunan:</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="openGenerateNewYearModal()" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-xs transition flex items-center gap-1.5 shadow-sm">
+          <span>✨</span>
+          <span>Generate New Year (${Number(state.edisiAktif.tahun) + 1})</span>
+        </button>
+        <button type="button" onclick="exportAllSystemData()" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-bold text-xs transition flex items-center gap-1.5">
+          <span>⬇</span>
+          <span>Export All Data</span>
+        </button>
+        <button type="button" onclick="openImportAllDataModal()" class="px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-bold text-xs transition flex items-center gap-1.5">
+          <span>⬆</span>
+          <span>Import All Data</span>
+        </button>
+        <button type="button" onclick="openSelectiveResetModal()" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-amber-200 font-bold text-xs transition flex items-center gap-1.5">
+          <span>⚙</span>
+          <span>Reset Bahagian</span>
+        </button>
+        <button type="button" onclick="openResetAllModal()" class="px-3 py-1.5 rounded-lg bg-red-600/85 hover:bg-red-600 border border-red-400 text-white font-extrabold text-xs transition flex items-center gap-1.5 shadow-sm">
+          <span>⚠</span>
+          <span>Reset All</span>
+        </button>
+      </div>
+    </div>
+
     ${ui.adminPanelTab === 'users' ? renderAdminUsersAndJuryTab(staffUsers) : ''}
     ${ui.adminPanelTab === 'venues' ? renderAdminVenuesKategoriTab() : ''}
     ${ui.adminPanelTab === 'operasi' ? renderUrusetiaWorkspace() : ''}
@@ -8456,11 +8622,192 @@ function deleteKategoriNow(katId) {
   showToast(`Kategori "${removed.nama}" telah dipadam.`, 'warn');
 }
 
+function getSystemDataStats() {
+  const totalScores = state.peserta.reduce((sum, p) => sum + (p.markah_awal_juri?.length || 0) + (p.markah_akhir_juri?.length || 0), 0);
+  const staffOnly = state.ssoProfiles.filter(u => u.id !== 'guest' && !u.peranan.includes('PESERTA_KETUA') && !u.peranan.includes('PESERTA_AHLI'));
+  const pesertaSso = state.ssoProfiles.filter(u => u.peranan.includes('PESERTA_KETUA') || u.peranan.includes('PESERTA_AHLI'));
+  const finalisHadir = state.peserta.filter(p => p.hadir_akhir).length;
+  return {
+    peserta: state.peserta.length,
+    pesertaSso: pesertaSso.length,
+    markah: totalScores,
+    offlinePending: ui.juriPendingSync.length,
+    venues: state.venues.length,
+    kategori: state.kategori.length,
+    staf: staffOnly.length,
+    juri: getAppointedJudges().length,
+    kehadiran: state.kehadiranVenue.length,
+    finalisHadir,
+    news: state.news.length,
+    repositari: state.repositari.length,
+    pegawai: state.pegawai.length,
+    arkib: (state.arkibEdisi || []).length,
+    audit: state.auditLogs.length
+  };
+}
+
 function renderAdminEdisiAndAuditTab() {
   const ed = state.edisiAktif;
+  const st = getSystemDataStats();
+  const nextYr = Number(ed.tahun) + 1;
+  const arkibList = state.arkibEdisi || [];
+
   return `
   <div class="space-y-6">
-    <!-- 1. PENGURUSAN DIREKTORI PEGAWAI BERTANGGUNGJAWAB (CHATBOT & HUBUNGI KAMI) -->
+    <!-- 1. PUSAT KAWALAN DATA, BACKUP, KITARAN TAHUNAN & ZON RESET -->
+    <section class="academic-card overflow-hidden border-2 border-[#111318]">
+      <div class="perak-tristripe"></div>
+      <div class="kalumpang-pattern-dark text-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Super Admin · Kitaran Hayat Data &amp; Edisi Tahunan</div>
+          <h3 class="font-heading font-extrabold text-base sm:text-lg">Pusat Kawalan Data, Backup (Export/Import) &amp; Reset Sistem</h3>
+          <p class="text-[11px] text-slate-300 mt-0.5">Urus sandaran penuh JSON, penjanaan edisi tahun berikutnya, pemulihan arkib dan tetapan semula data secara selamat.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-3 py-1 rounded-full bg-amber-400 text-[#111318] font-mono-code font-extrabold text-xs">
+            Edisi Aktif: ${esc(ed.edisi_id)} (${esc(ed.tahun)})
+          </span>
+          <button type="button" onclick="openEditionConfigModal()" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs transition">
+            ✎ Ubah Identiti
+          </button>
+        </div>
+      </div>
+
+      <!-- Ringkasan Rekod Semasa -->
+      <div class="px-5 py-3 bg-[#F8F7F4] border-b border-[#E5E2DA] grid grid-cols-3 sm:grid-cols-6 gap-2 text-center text-xs">
+        <div class="p-2 rounded-lg bg-white border border-slate-200"><div class="font-mono-code font-extrabold text-[#111318]">${st.peserta}</div><div class="text-[10px] text-slate-500 font-semibold">Peserta</div></div>
+        <div class="p-2 rounded-lg bg-white border border-slate-200"><div class="font-mono-code font-extrabold text-[#A16207]">${st.markah}</div><div class="text-[10px] text-slate-500 font-semibold">Rekod Markah</div></div>
+        <div class="p-2 rounded-lg bg-white border border-slate-200"><div class="font-mono-code font-extrabold text-emerald-700">${st.kehadiran}</div><div class="text-[10px] text-slate-500 font-semibold">Kehadiran</div></div>
+        <div class="p-2 rounded-lg bg-white border border-slate-200"><div class="font-mono-code font-extrabold text-sky-700">${st.venues} / ${st.kategori}</div><div class="text-[10px] text-slate-500 font-semibold">Venue / Kat.</div></div>
+        <div class="p-2 rounded-lg bg-white border border-slate-200"><div class="font-mono-code font-extrabold text-purple-700">${st.news} / ${st.repositari}</div><div class="text-[10px] text-slate-500 font-semibold">News / Repo</div></div>
+        <div class="p-2 rounded-lg bg-white border border-slate-200"><div class="font-mono-code font-extrabold text-slate-800">${st.arkib}</div><div class="text-[10px] text-slate-500 font-semibold">Arkib Edisi</div></div>
+      </div>
+
+      <div class="p-5 grid lg:grid-cols-3 gap-5">
+        <!-- KAD A: JANA EDISI TAHUN BERIKUTNYA (GENERATE NEW YEAR EVENT) -->
+        <div class="rounded-2xl border-2 border-amber-400/70 bg-gradient-to-b from-amber-50/70 to-white p-4 flex flex-col justify-between gap-4">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2.5 py-0.5 rounded-full bg-[#111318] text-amber-300 text-[10px] font-extrabold uppercase tracking-wider">Kitaran Multi-Tahun</span>
+              <span class="font-mono-code text-xs font-extrabold text-[#A16207]">${esc(ed.tahun)} → ${nextYr}</span>
+            </div>
+            <h4 class="font-heading font-extrabold text-base text-[#111318]">Generate New Year Event</h4>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Jana edisi tahun baharu (<strong>${nextYr}</strong>) secara berpandu: arkibkan edisi <strong>${esc(ed.edisi_id)}</strong>, pindahkan karya layak ke Repositari, kekalkan struktur Venue/Kategori/Rubrik/Pegawai, dan bersihkan rekod operasi lama.
+            </p>
+            <div class="p-2.5 rounded-xl bg-white border border-amber-200 text-[11px] space-y-1 text-slate-700">
+              <div><strong>Program:</strong> ${esc(ed.nama_program)} (${esc(ed.tahun)})</div>
+              <div class="truncate"><strong>Anjuran:</strong> ${esc(ed.anjuran)}</div>
+              <div class="truncate"><strong>Dikuasakan:</strong> ${esc(ed.dikuasakan_oleh)}</div>
+            </div>
+          </div>
+          <button type="button" onclick="openGenerateNewYearModal()" class="w-full py-2.5 px-4 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2">
+            <span>✨</span>
+            <span>Jana Edisi Tahun Baharu (${nextYr}) →</span>
+          </button>
+        </div>
+
+        <!-- KAD B: EXPORT ALL DATA & IMPORT ALL DATA (JSON BACKUP / RESTORE) -->
+        <div class="rounded-2xl border-2 border-emerald-300/80 bg-gradient-to-b from-emerald-50/50 to-white p-4 flex flex-col justify-between gap-4">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2.5 py-0.5 rounded-full bg-emerald-700 text-white text-[10px] font-extrabold uppercase tracking-wider">Sandaran &amp; Pemulihan</span>
+              <span class="font-mono-code text-[11px] font-bold text-emerald-800">Format .JSON</span>
+            </div>
+            <h4 class="font-heading font-extrabold text-base text-[#111318]">Export &amp; Import All Data</h4>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Muat turun salinan lengkap <strong>keseluruhan sistem</strong> (konfigurasi edisi, venue, kategori, rubrik, pegawai, staf/juri, peserta, markah, pengesahan, kehadiran, news, repositori, arkib &amp; log audit) atau pulihkan semula daripada fail <code class="font-mono-code bg-slate-100 px-1 rounded">.json</code>.
+            </p>
+            <div class="p-2.5 rounded-xl bg-white border border-emerald-200 text-[11px] text-emerald-950 space-y-1">
+              <div>✔ Pratonton &amp; semakan skema automatik sebelum Import</div>
+              <div>✔ Simpanan automatik ke storan pelayar (<code class="font-mono-code">localStorage</code>)</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="exportAllSystemData()" class="py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs shadow-sm transition flex items-center justify-center gap-1.5">
+              <span>⬇</span>
+              <span>Export All Data</span>
+            </button>
+            <button type="button" onclick="openImportAllDataModal()" class="py-2.5 px-3 rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-extrabold text-xs shadow-sm transition flex items-center justify-center gap-1.5">
+              <span>⬆</span>
+              <span>Import All Data</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- KAD C: ZON BAHAYA — RESET BAHAGIAN TERTENTU & ONE BUTTON RESET ALL -->
+        <div class="rounded-2xl border-2 border-red-400/80 bg-gradient-to-b from-red-50/75 to-white p-4 flex flex-col justify-between gap-4">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-extrabold uppercase tracking-wider">Zon Bahaya · Kawalan Ketat</span>
+              <span class="font-mono-code text-[11px] font-extrabold text-red-700">11 Modul</span>
+            </div>
+            <h4 class="font-heading font-extrabold text-base text-red-950">Reset Bahagian &amp; One Button Reset All</h4>
+            <p class="text-xs text-red-900/90 leading-relaxed">
+              Pilih sama ada hendak mereset <strong>bahagian tertentu sahaja</strong> (cth: markah juri selepas raptai, kehadiran, berita) atau melaksanakan <strong>One Button Reset All</strong> keseluruhan sistem dengan amaran 2-langkah.
+            </p>
+            <div class="p-2.5 rounded-xl bg-white border border-red-200 text-[11px] text-red-900 space-y-1">
+              <div>🛡 <strong>Anti-Lockout:</strong> Akaun Super Admin aktif sentiasa dilindungi.</div>
+              <div>⚠ <strong>Amaran:</strong> Disyorkan klik <strong>Export All Data</strong> sebelum reset.</div>
+            </div>
+          </div>
+          <div class="space-y-2">
+            <button type="button" onclick="openSelectiveResetModal()" class="w-full py-2 px-3 rounded-xl bg-white hover:bg-amber-50 border-2 border-[#111318] text-[#111318] font-extrabold text-xs transition flex items-center justify-center gap-1.5">
+              <span>⚙</span>
+              <span>Reset Bahagian Tertentu (11 Pilihan)</span>
+            </button>
+            <button type="button" onclick="openResetAllModal()" class="w-full py-2.5 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-1.5">
+              <span>⚠</span>
+              <span>One Button Reset All</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SENARAI ARKIB EDISI TERDAHULU (HASIL GENERATE NEW YEAR EVENT) -->
+      <div class="px-5 pb-5">
+        <div class="rounded-xl border border-[#E5E2DA] bg-[#F8F7F4] p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-widest text-[#A16207]">Arkib Snapshot Edisi Tahunan</div>
+              <h4 class="font-heading font-extrabold text-sm text-[#111318]">Arkib Edisi Terdahulu (${arkibList.length})</h4>
+            </div>
+            <span class="text-[11px] text-slate-500">Dijana secara automatik setiap kali anda menekan <strong>Generate New Year Event</strong>.</span>
+          </div>
+          ${arkibList.length ? `
+            <div class="grid md:grid-cols-2 gap-3">
+              ${arkibList.map(ar => `
+                <div class="p-3.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div class="min-w-0 space-y-0.5">
+                    <div class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded bg-[#111318] text-amber-300 font-mono-code font-bold text-[10px]">${esc(ar.edisi_id)}</span>
+                      <span class="font-heading font-bold text-xs text-[#111318] truncate">${esc(ar.nama_program)} (${esc(ar.tahun)})</span>
+                    </div>
+                    <div class="text-[11px] text-slate-500">
+                      Diarkib: ${esc(ar.diarkib_pada)} · <strong>${ar.ringkasan?.peserta || 0}</strong> Peserta · <strong>${ar.ringkasan?.kehadiran || 0}</strong> Kehadiran · <strong>${ar.ringkasan?.news || 0}</strong> Berita
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="downloadArchivedEdition('${esc(ar.arkib_id)}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-bold">
+                      ⬇ JSON
+                    </button>
+                    <button type="button" onclick="confirmRestoreArchivedEdition('${esc(ar.arkib_id)}')" class="px-2.5 py-1.5 rounded-lg bg-[#111318] hover:bg-neutral-800 text-amber-300 text-[11px] font-extrabold">
+                      ↺ Pulih
+                    </button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <div class="text-xs text-slate-500 bg-white rounded-lg border border-dashed border-slate-300 px-4 py-3">
+              Belum ada edisi terdahulu diarkibkan. Apabila anda menjana <strong>Edisi ${nextYr}</strong>, salinan penuh <strong>${esc(ed.edisi_id)}</strong> akan disimpan di sini untuk muat turun atau pemulihan pantas.
+            </div>
+          `}
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. PENGURUSAN DIREKTORI PEGAWAI BERTANGGUNGJAWAB (CHATBOT & HUBUNGI KAMI) -->
     <section class="academic-card overflow-hidden">
       <div class="perak-tristripe"></div>
       <div class="px-5 py-4 bg-[#111318] text-white flex flex-wrap items-center justify-between gap-3">
@@ -8509,40 +8856,1156 @@ function renderAdminEdisiAndAuditTab() {
       </div>
     </section>
 
-    <!-- 2. IDENTITI EDISI MULTI-TAHUN & AUDIT LOG SISTEM -->
-    <div class="grid lg:grid-cols-12 gap-6">
-      <div class="lg:col-span-6 academic-card p-5 space-y-4 h-fit">
-        <div class="flex items-center justify-between border-b pb-3">
-          <h3 class="font-heading font-extrabold text-base text-[#111318]">Identiti Edisi &amp; Multi-Tahun</h3>
-          <button onclick="openEditionConfigModal()" class="px-3.5 py-1.5 rounded-lg bg-amber-400 text-[#111318] font-extrabold text-xs">Ubah Identiti</button>
-        </div>
-        <div class="space-y-2 text-xs">
-          <div class="p-3 rounded-xl bg-[#F8F7F4]"><strong>Nama Program:</strong> ${esc(ed.nama_program)} (${ed.tahun})</div>
-          <div class="p-3 rounded-xl bg-[#F8F7F4]"><strong>Anjuran:</strong> ${esc(ed.anjuran)}</div>
-          <div class="p-3 rounded-xl bg-[#F8F7F4]"><strong>Dikuasakan Oleh:</strong> ${esc(ed.dikuasakan_oleh)}</div>
-        </div>
-        <button onclick="state.edisiAktif.tahun++; state.edisiAktif.edisi_id='KOL'+state.edisiAktif.tahun; recordAudit('SUPER_ADMIN','CIPTA_EDISI','Cipta edisi '+state.edisiAktif.edisi_id); renderChrome(); renderCurrentPage(); showToast('Simulasi: Edisi '+state.edisiAktif.tahun+' diaktifkan!');" class="w-full py-2.5 rounded-xl bg-[#111318] text-amber-300 text-xs font-extrabold">
-          Simulasi Cipta Edisi Tahun Baharu (${ed.tahun + 1}) →
+    <!-- 3. AUDIT LOG SISTEM -->
+    <section class="academic-card overflow-hidden">
+      <div class="px-5 py-3.5 bg-[#111318] text-white flex items-center justify-between gap-2">
+        <div class="font-heading font-bold text-sm">Audit Log Sistem (${state.auditLogs.length})</div>
+        <span class="text-[11px] text-amber-300 font-mono-code">Jejak Semua Tindakan Sensitif</span>
+      </div>
+      <div class="divide-y divide-slate-100 max-h-96 overflow-y-auto text-xs">
+        ${state.auditLogs.length ? state.auditLogs.map(l => `
+          <div class="p-3.5 space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 font-mono-code font-bold text-[10px]">${esc(l.tindakan)}</span>
+              <span class="font-mono-code text-slate-400 text-[10px]">${esc(l.masa)}</span>
+            </div>
+            <div class="text-slate-800">${esc(l.butiran)}</div>
+            <div class="text-[10px] font-mono-code text-slate-500">Oleh: ${esc(l.actor)}</div>
+          </div>
+        `).join('') : `
+          <div class="p-6 text-center text-slate-500">Tiada rekod audit lagi.</div>
+        `}
+      </div>
+    </section>
+  </div>`;
+}
+
+// ==========================================================================
+// ENJIN SUPER ADMIN: EXPORT / IMPORT ALL DATA, RESET BAHAGIAN, RESET ALL & GENERATE NEW YEAR
+// ==========================================================================
+function buildBackupTimestamp() {
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+}
+
+function triggerJsonDownload(payloadObj, filename) {
+  const blob = new Blob([JSON.stringify(payloadObj, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, 200);
+}
+
+function buildFullBackupEnvelope(sourceState = state, includeOffline = true) {
+  const stData = deepClone(sourceState);
+  const totalScores = (stData.peserta || []).reduce((s, p) => s + (p.markah_awal_juri?.length || 0) + (p.markah_akhir_juri?.length || 0), 0);
+  const envelope = {
+    schema: 'KOLOKIUM_PERAK_FULL_BACKUP',
+    schema_version: '2.0',
+    exported_at: new Date().toISOString(),
+    exported_by: getSsoUser().email || 'admin.kolokium@moe-dl.edu.my',
+    edisi_id: stData.edisiAktif?.edisi_id || 'KOL2027',
+    tahun: stData.edisiAktif?.tahun || 2027,
+    nama_program: stData.edisiAktif?.nama_program || 'Kolokium',
+    summary: {
+      peserta: (stData.peserta || []).length,
+      rekod_markah: totalScores,
+      venues: (stData.venues || []).length,
+      kategori: (stData.kategori || []).length,
+      pengguna_sso: (stData.ssoProfiles || []).length,
+      kehadiran_venue: (stData.kehadiranVenue || []).length,
+      news: (stData.news || []).length,
+      repositari: (stData.repositari || []).length,
+      pegawai: (stData.pegawai || []).length,
+      arkib_edisi: (stData.arkibEdisi || []).length,
+      audit_logs: (stData.auditLogs || []).length
+    },
+    data: stData
+  };
+  if (includeOffline) {
+    envelope.juri_offline_store = {
+      juriScores: deepClone(ui.juriScores || {}),
+      juriNotes: deepClone(ui.juriNotes || {}),
+      juriLocked: deepClone(ui.juriLocked || {}),
+      juriPendingSync: deepClone(ui.juriPendingSync || []),
+      juriLastSavedAt: ui.juriLastSavedAt || '',
+      juriLastSyncedAt: ui.juriLastSyncedAt || ''
+    };
+  }
+  return envelope;
+}
+
+function exportAllSystemData(silentRefresh = false) {
+  if (!hasRole('SUPER_ADMIN')) {
+    showToast('Hanya Super Admin dibenarkan mengeksport semua data sistem.', 'error');
+    return;
+  }
+  const envelope = buildFullBackupEnvelope(state, true);
+  const safeEdisi = String(envelope.edisi_id || 'KOLOKIUM').replace(/[^A-Za-z0-9_-]/g, '');
+  const filename = `Kolokium_Backup_${safeEdisi}_${buildBackupTimestamp()}.json`;
+  triggerJsonDownload(envelope, filename);
+  recordAudit('SUPER_ADMIN', 'EXPORT_ALL_DATA', `Mengeksport sandaran penuh ${filename} (${envelope.summary.peserta} peserta, ${envelope.summary.rekod_markah} markah, ${envelope.summary.kehadiran_venue} kehadiran, ${envelope.summary.news} berita).`);
+  if (!silentRefresh) renderCurrentPage();
+  showToast(`Sandaran penuh berjaya dieksport: ${filename} (${envelope.summary.peserta} peserta · ${envelope.summary.venues} venue).`);
+}
+
+function openImportAllDataModal() {
+  if (!hasRole('SUPER_ADMIN')) return;
+  ui.pendingImportPayload = null;
+  ui.pendingImportFilename = '';
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="kalumpang-pattern-dark text-white p-5 flex items-center justify-between gap-3">
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Super Admin · Pemulihan Data Penuh (.JSON)</div>
+        <h3 class="font-heading font-extrabold text-base">Import All Data (Sandaran Sistem)</h3>
+      </div>
+      <button type="button" onclick="closeModal()" class="p-1 text-slate-300 hover:text-white">✕</button>
+    </div>
+    <div class="p-5 space-y-4">
+      <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+        <span><strong>Cadangan Keselamatan:</strong> Simpan salinan data semasa dahulu sebelum menimpa sistem dengan fail import baharu.</span>
+        <button type="button" onclick="exportAllSystemData(true)" class="px-3 py-1.5 rounded-lg bg-[#111318] text-amber-300 font-extrabold text-[11px] shrink-0">
+          ⬇ Export Backup Semasa Dahulu
         </button>
       </div>
 
-      <div class="lg:col-span-6 academic-card overflow-hidden">
-        <div class="px-5 py-3.5 bg-[#111318] text-white font-heading font-bold text-sm">Audit Log Sistem (${state.auditLogs.length})</div>
-        <div class="divide-y divide-slate-100 max-h-96 overflow-y-auto text-xs">
-          ${state.auditLogs.map(l => `
-            <div class="p-3.5 space-y-1">
-              <div class="flex items-center justify-between">
-                <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 font-mono-code font-bold text-[10px]">${esc(l.tindakan)}</span>
-                <span class="font-mono-code text-slate-400 text-[10px]">${esc(l.masa)}</span>
-              </div>
-              <div class="text-slate-800">${esc(l.butiran)}</div>
-              <div class="text-[10px] font-mono-code text-slate-500">Oleh: ${esc(l.actor)}</div>
-            </div>
-          `).join('')}
-        </div>
+      <label id="import-dropzone"
+        ondragover="event.preventDefault(); this.classList.add('border-amber-500','bg-amber-50');"
+        ondragleave="this.classList.remove('border-amber-500','bg-amber-50');"
+        ondrop="handleImportDrop(event)"
+        class="block border-2 border-dashed border-slate-300 hover:border-[#111318] rounded-2xl p-6 text-center cursor-pointer transition bg-[#F8F7F4]">
+        <input id="import-json-input" type="file" accept=".json,application/json" onchange="handleImportFileInput(this)" class="hidden" />
+        <div class="text-2xl mb-1">📂</div>
+        <div class="font-heading font-extrabold text-sm text-[#111318]">Klik untuk pilih fail sandaran <span class="font-mono-code text-[#A16207]">.json</span> atau seret ke sini</div>
+        <div class="text-[11px] text-slate-500 mt-1">Menyokong fail hasil <strong>Export All Data</strong> atau arkib tahunan <strong>KOLOKIUM_PERAK_FULL_BACKUP</strong>.</div>
+      </label>
+
+      <div id="import-preview-area" class="space-y-3">
+        <div class="text-xs text-slate-500 text-center py-2">Tiada fail dipilih lagi. Pratonton ringkasan rekod akan muncul di sini selepas fail dimuatkan.</div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700">Batal</button>
+        <button id="btn-confirm-import" type="button" disabled onclick="confirmImportAllData()" class="px-5 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-extrabold transition">
+          ⬆ Sahkan &amp; Import Semua Data
+        </button>
       </div>
     </div>
-  </div>`;
+  `, 'max-w-2xl');
+}
+
+function handleImportDrop(e) {
+  e.preventDefault();
+  const dz = document.getElementById('import-dropzone');
+  if (dz) dz.classList.remove('border-amber-500', 'bg-amber-50');
+  const file = e.dataTransfer?.files?.[0];
+  if (file) parseAndPreviewImportFile(file);
+}
+
+function handleImportFileInput(input) {
+  const file = input?.files?.[0];
+  if (file) parseAndPreviewImportFile(file);
+}
+
+function parseAndPreviewImportFile(file) {
+  const preview = document.getElementById('import-preview-area');
+  const btn = document.getElementById('btn-confirm-import');
+  if (!preview || !btn) return;
+  ui.pendingImportPayload = null;
+  btn.disabled = true;
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result || ''));
+      const dataObj = (parsed && parsed.schema === 'KOLOKIUM_PERAK_FULL_BACKUP' && parsed.data) ? parsed.data : parsed;
+      if (!dataObj || typeof dataObj !== 'object' || !dataObj.edisiAktif || !Array.isArray(dataObj.venues) || !Array.isArray(dataObj.kategori) || !Array.isArray(dataObj.peserta)) {
+        throw new Error('Struktur fail JSON tidak sah. Pastikan fail mengandungi data sandaran Sistem Kolokium yang lengkap (edisiAktif, venues, kategori, peserta).');
+      }
+
+      const normalized = ensureStateDefaults(deepClone(dataObj));
+      // Perlindungan Anti-Lockout: pastikan sekurang-kurangnya ada akaun SUPER_ADMIN
+      if (!normalized.ssoProfiles.some(u => u.peranan?.includes('SUPER_ADMIN') && u.status_aktif !== false)) {
+        const curAdmin = state.ssoProfiles.find(u => u.peranan?.includes('SUPER_ADMIN')) || deepClone(INITIAL_STATE.ssoProfiles.find(u => u.id === 'admin'));
+        if (curAdmin) normalized.ssoProfiles.push(curAdmin);
+      }
+
+      ui.pendingImportPayload = {
+        data: normalized,
+        juri_offline_store: parsed.juri_offline_store || null,
+        meta: {
+          exported_at: parsed.exported_at || '',
+          exported_by: parsed.exported_by || '',
+          schema_version: parsed.schema_version || '1.0'
+        }
+      };
+      ui.pendingImportFilename = file.name;
+
+      const totalScores = normalized.peserta.reduce((s, p) => s + (p.markah_awal_juri?.length || 0) + (p.markah_akhir_juri?.length || 0), 0);
+      preview.innerHTML = `
+        <div class="p-4 rounded-xl bg-emerald-50 border-2 border-emerald-400 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-extrabold">✔ FAIL SAH</span>
+              <span class="font-mono-code text-xs font-bold text-emerald-950">${esc(file.name)}</span>
+            </div>
+            <span class="font-mono-code text-[11px] font-bold text-[#A16207]">${esc(normalized.edisiAktif.edisi_id)} · ${esc(normalized.edisiAktif.tahun)}</span>
+          </div>
+          <div class="text-xs text-slate-700">
+            <strong>Program:</strong> ${esc(normalized.edisiAktif.nama_program)} (${esc(normalized.edisiAktif.tahun)})
+            ${parsed.exported_at ? `<div class="text-[11px] text-slate-500 mt-0.5">Dieksport pada: ${esc(new Date(parsed.exported_at).toLocaleString('ms-MY'))}${parsed.exported_by ? ` oleh ${esc(parsed.exported_by)}` : ''}</div>` : ''}
+          </div>
+          <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center text-[11px]">
+            <div class="p-2 rounded-lg bg-white border border-emerald-200"><div class="font-mono-code font-extrabold text-sm text-[#111318]">${normalized.peserta.length}</div><div class="text-slate-500">Peserta</div></div>
+            <div class="p-2 rounded-lg bg-white border border-emerald-200"><div class="font-mono-code font-extrabold text-sm text-[#111318]">${totalScores}</div><div class="text-slate-500">Markah</div></div>
+            <div class="p-2 rounded-lg bg-white border border-emerald-200"><div class="font-mono-code font-extrabold text-sm text-[#111318]">${normalized.venues.length} / ${normalized.kategori.length}</div><div class="text-slate-500">Venue / Kat.</div></div>
+            <div class="p-2 rounded-lg bg-white border border-emerald-200"><div class="font-mono-code font-extrabold text-sm text-[#111318]">${normalized.kehadiranVenue.length}</div><div class="text-slate-500">Kehadiran</div></div>
+            <div class="p-2 rounded-lg bg-white border border-emerald-200"><div class="font-mono-code font-extrabold text-sm text-[#111318]">${normalized.news.length} / ${normalized.repositari.length}</div><div class="text-slate-500">News / Repo</div></div>
+          </div>
+          <div class="p-2.5 rounded-lg bg-amber-100/80 border border-amber-300 text-[11px] text-amber-950 font-semibold">
+            ⚠ Amaran: Mengesahkan import akan menggantikan seluruh data semasa sistem dengan kandungan fail sandaran di atas.
+          </div>
+        </div>`;
+      btn.disabled = false;
+    } catch (err) {
+      preview.innerHTML = `
+        <div class="p-3.5 rounded-xl bg-red-50 border-2 border-red-300 text-xs text-red-800 space-y-1">
+          <div class="font-extrabold">✖ Gagal Membaca Fail Sandaran</div>
+          <div>${esc(err.message || 'Format JSON rosak atau tidak serasi.')}</div>
+        </div>`;
+    }
+  };
+  reader.readAsText(file);
+}
+
+function confirmImportAllData() {
+  if (!hasRole('SUPER_ADMIN') || !ui.pendingImportPayload) return;
+  const payload = ui.pendingImportPayload;
+  const fname = ui.pendingImportFilename || 'backup.json';
+
+  replaceStateData(payload.data);
+  if (payload.juri_offline_store) {
+    ui.juriScores = deepClone(payload.juri_offline_store.juriScores || {});
+    ui.juriNotes = deepClone(payload.juri_offline_store.juriNotes || {});
+    ui.juriLocked = deepClone(payload.juri_offline_store.juriLocked || {});
+    ui.juriPendingSync = deepClone(payload.juri_offline_store.juriPendingSync || []);
+    ui.juriLastSavedAt = payload.juri_offline_store.juriLastSavedAt || '';
+    ui.juriLastSyncedAt = payload.juri_offline_store.juriLastSyncedAt || '';
+    persistJuriOfflineStore();
+  } else {
+    clearJuriOfflineStore();
+  }
+
+  // Kekalkan Super Admin aktif selepas import
+  const adminAcc = state.ssoProfiles.find(u => u.id === 'admin' && u.status_aktif !== false)
+    || state.ssoProfiles.find(u => u.peranan?.includes('SUPER_ADMIN') && u.status_aktif !== false);
+  if (adminAcc) ui.currentSsoId = adminAcc.id;
+
+  ui.pendingImportPayload = null;
+  ui.pendingImportFilename = '';
+  recordAudit('SUPER_ADMIN', 'IMPORT_ALL_DATA', `Mengimport sandaran penuh daripada fail "${fname}" — Edisi ${state.edisiAktif.edisi_id} (${state.peserta.length} peserta, ${state.venues.length} venue).`);
+  closeModal();
+  renderChrome();
+  renderCurrentPage();
+  showToast(`Import berjaya! Sistem dipulihkan ke ${state.edisiAktif.edisi_id} (${state.edisiAktif.tahun}) daripada "${fname}".`);
+}
+
+// --- RESET BAHAGIAN TERTENTU (11 MODUL TERPILIH) ---
+const SELECTIVE_RESET_GROUPS = [
+  {
+    id: 'operasi',
+    title: '1. Data Operasi Acara (Kerap Direset Selepas Raptai / Ujian)',
+    badge: 'bg-amber-100 text-amber-950 border-amber-300',
+    items: [
+      { key: 'markah_juri', label: 'Markah Penjurian Sahaja (Awal, Akhir & Draf Luar Talian)', desc: 'Kosongkan semua skor juri & simpanan luar talian tanpa memadam peserta atau lantikan juri.' },
+      { key: 'pengesahan_keputusan', label: 'Status Pengesahan Finalis & Keputusan MC (FIN & KEP)', desc: 'Buka semula status pengesahan Ketua Juri, serahan MC & kiraan cetakan A4 tanpa memadam markah.' },
+      { key: 'peserta', label: 'Pendaftaran Peserta & Akaun SSO Peserta', desc: 'Kosongkan semua peserta, akaun SSO peserta, status finalis & giliran pentas.' },
+      { key: 'kehadiran', label: 'Kehadiran Pengunjung (Satu Malaysia) & Finalis Hari Kejadian', desc: 'Kosongkan rekod kehadiran e-Sijil, penonton venue (0), kehadiran finalis & cache pelawat.' },
+      { key: 'operasi_venue', label: 'Status Operasi Langsung Venue & Aturcara (V1–V6)', desc: 'Tetapkan semula giliran semasa/seterusnya, status LIVE/REHAT & aturcara venue (pautan YouTube kekal).' },
+      { key: 'news', label: 'News Harian & Ticker LED (Unit Publisiti)', desc: 'Kosongkan atau pulihkan semula semua berita harian & suapan ticker LED Dewan Besar.' }
+    ]
+  },
+  {
+    id: 'struktur',
+    title: '2. Struktur & Lantikan Pengguna (Risiko Sederhana)',
+    badge: 'bg-sky-100 text-sky-900 border-sky-300',
+    items: [
+      { key: 'staf_juri', label: 'Panel Juri, Ketua Urusetia, Urusetia Venue & Unit Publisiti', desc: 'Tetapkan semula lantikan staf/juri & panel venue (akaun Super Admin aktif sentiasa dilindungi).' },
+      { key: 'venue_kategori_rubrik', label: 'Konfigurasi Venue, Kategori & Rubrik Pemarkahan', desc: 'Kembalikan 6 Venue, Kategori (Individu/Berkumpulan) & Rubrik 50/50 ke tetapan piawai.' },
+      { key: 'pegawai', label: 'Direktori Pegawai Bertanggungjawab (ChatBot & Hubungi)', desc: 'Kosongkan atau kembalikan senarai pegawai rujukan WhatsApp & E-mel ChatBot.' }
+    ]
+  },
+  {
+    id: 'arkib',
+    title: '3. Arkib & Log Audit (Risiko Tinggi)',
+    badge: 'bg-red-100 text-red-800 border-red-300',
+    items: [
+      { key: 'repositari', label: 'Repositari Lintas Tahun', desc: 'Kosongkan atau tetapkan semula indeks bahan repositori arkib lintas tahun.' },
+      { key: 'audit_logs', label: 'Log Audit Sistem', desc: 'Bersihkan rekod log audit terdahulu (mencatat 1 rekod baharu tindakan reset ini).' }
+    ]
+  }
+];
+
+function getSelectiveResetMetricBadge(key) {
+  const st = getSystemDataStats();
+  switch (key) {
+    case 'markah_juri': return `${st.markah} markah · ${st.offlinePending} luar talian`;
+    case 'pengesahan_keputusan': return `${Object.keys(state.pengesahanFinalisAwal || {}).length + Object.keys(state.keputusanRasmi || {}).length} rekod FIN/KEP`;
+    case 'peserta': return `${st.peserta} peserta · ${st.pesertaSso} akaun SSO`;
+    case 'kehadiran': return `${st.kehadiran} pengunjung · ${st.finalisHadir} finalis`;
+    case 'operasi_venue': return `${st.venues} venue aktif`;
+    case 'news': return `${st.news} berita`;
+    case 'staf_juri': return `${st.staf} staf/juri`;
+    case 'venue_kategori_rubrik': return `${st.venues} venue · ${st.kategori} kat.`;
+    case 'pegawai': return `${st.pegawai} pegawai`;
+    case 'repositari': return `${st.repositari} bahan`;
+    case 'audit_logs': return `${st.audit} log`;
+    default: return '';
+  }
+}
+
+function openSelectiveResetModal() {
+  if (!hasRole('SUPER_ADMIN')) return;
+  ui.selectiveResetKeys = [];
+  ui.selectiveResetMode = 'CLEAR';
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="kalumpang-pattern-dark text-white p-5 flex items-center justify-between gap-3 shrink-0">
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Super Admin · Kawalan Reset Terpilih (11 Bahagian)</div>
+        <h3 class="font-heading font-extrabold text-base">Reset Bahagian Tertentu (Selective Reset)</h3>
+      </div>
+      <button type="button" onclick="closeModal()" class="p-1 text-slate-300 hover:text-white">✕</button>
+    </div>
+    <div id="selective-reset-modal-body" class="flex-1 overflow-y-auto">
+      ${renderSelectiveResetModalBody()}
+    </div>
+  `, 'max-w-3xl', true);
+}
+
+function renderSelectiveResetModalBody() {
+  const sel = new Set(ui.selectiveResetKeys || []);
+  const mode = ui.selectiveResetMode || 'CLEAR';
+  return `
+    <form onsubmit="executeSelectiveReset(event)" class="p-5 space-y-4">
+      <!-- Bar Mod & Pilihan Pantas -->
+      <div class="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-[#111318]">Mod Tindakan Reset:</div>
+          <button type="button" onclick="exportAllSystemData(true)" class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold">
+            ⬇ Export Backup JSON Dahulu
+          </button>
+        </div>
+        <div class="grid sm:grid-cols-2 gap-2">
+          <button type="button" onclick="setSelectiveResetMode('CLEAR')" class="p-2.5 rounded-xl border-2 text-left transition ${mode === 'CLEAR' ? 'border-[#111318] bg-amber-50' : 'border-slate-200 bg-white'}">
+            <div class="font-heading font-extrabold text-xs text-[#111318]">🧹 Kosongkan Rekod (0 / Bersih)</div>
+            <div class="text-[11px] text-slate-600 mt-0.5">Memadam data ujian/raptai pada bahagian dipilih supaya sedia digunakan.</div>
+          </button>
+          <button type="button" onclick="setSelectiveResetMode('FACTORY')" class="p-2.5 rounded-xl border-2 text-left transition ${mode === 'FACTORY' ? 'border-[#111318] bg-amber-50' : 'border-slate-200 bg-white'}">
+            <div class="font-heading font-extrabold text-xs text-[#111318]">↺ Pulihkan Data Asal Prototaip (2027)</div>
+            <div class="text-[11px] text-slate-600 mt-0.5">Mengembalikan data asal demo hanya pada bahagian bertanda sahaja.</div>
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200">
+          <span class="text-[11px] font-bold text-slate-500 mr-1">Pilihan Pantas:</span>
+          <button type="button" onclick="setSelectiveResetPreset('OPERASI')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 border border-slate-300 text-[11px] font-bold text-[#111318]">Semua Data Operasi (1–6)</button>
+          <button type="button" onclick="setSelectiveResetPreset('PENJURIAN')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 border border-slate-300 text-[11px] font-bold text-[#111318]">Penjurian &amp; Pengesahan (1–2)</button>
+          <button type="button" onclick="setSelectiveResetPreset('ALL')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-red-50 border border-red-300 text-[11px] font-bold text-red-700">Pilih Semua (1–11)</button>
+          <button type="button" onclick="setSelectiveResetPreset('NONE')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[11px] font-bold text-slate-600">Nyahpilih</button>
+        </div>
+      </div>
+
+      <!-- 3 Kumpulan (11 Bahagian) -->
+      <div class="space-y-4">
+        ${SELECTIVE_RESET_GROUPS.map(g => `
+          <div class="space-y-2">
+            <div class="inline-flex items-center px-2.5 py-1 rounded-lg border text-[11px] font-extrabold ${g.badge}">${esc(g.title)}</div>
+            <div class="grid sm:grid-cols-2 gap-2">
+              ${g.items.map(it => {
+                const checked = sel.has(it.key);
+                return `
+                  <label class="p-3 rounded-xl border-2 cursor-pointer transition flex items-start gap-2.5 ${checked ? 'border-red-500 bg-red-50/60' : 'border-slate-200 bg-white hover:border-amber-400'}">
+                    <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSelectiveResetKey('${it.key}')" class="mt-0.5 w-4 h-4 accent-red-600 shrink-0" />
+                    <div class="min-w-0 flex-1 space-y-0.5">
+                      <div class="flex flex-wrap items-center justify-between gap-1">
+                        <span class="font-heading font-bold text-xs text-[#111318]">${esc(it.label)}</span>
+                      </div>
+                      <div class="text-[10px] font-mono-code text-[#A16207] font-bold">${esc(getSelectiveResetMetricBadge(it.key))}</div>
+                      <div class="text-[11px] text-slate-600 leading-snug">${esc(it.desc)}</div>
+                    </div>
+                  </label>`;
+              }).join('')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <!-- Perakuan Keselamatan -->
+      <div class="p-3.5 rounded-xl bg-red-50 border-2 border-red-300 space-y-2">
+        <div class="text-xs font-extrabold text-red-900">⚠ Amaran Reset Bahagian Tertentu</div>
+        <label class="flex items-start gap-2.5 cursor-pointer text-xs text-red-950">
+          <input id="sr-confirm-chk" type="checkbox" onchange="updateSelectiveResetSubmitBtn()" class="mt-0.5 w-4 h-4 accent-red-600 shrink-0" />
+          <span>Saya mengesahkan bahawa <strong>${sel.size} bahagian bertanda</strong> di atas akan ${mode === 'CLEAR' ? 'dikosongkan / ditetapkan semula' : 'dipulihkan ke data asal prototaip (2027)'}. Akaun Super Admin aktif kekal dilindungi.</span>
+        </label>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+        <span class="text-xs font-bold text-slate-600">Dipilih: <strong class="font-mono-code text-red-700">${sel.size} / 11</strong> bahagian</span>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700">Batal</button>
+          <button id="btn-exec-selective-reset" type="submit" disabled class="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-extrabold transition">
+            ⚙ Laksanakan Reset (${sel.size} Bahagian)
+          </button>
+        </div>
+      </div>
+    </form>`;
+}
+
+function rerenderSelectiveResetModalBody() {
+  const box = document.getElementById('selective-reset-modal-body');
+  if (box) box.innerHTML = renderSelectiveResetModalBody();
+}
+
+function setSelectiveResetMode(mode) {
+  ui.selectiveResetMode = mode;
+  rerenderSelectiveResetModalBody();
+}
+
+function setSelectiveResetPreset(preset) {
+  if (preset === 'OPERASI') {
+    ui.selectiveResetKeys = ['markah_juri', 'pengesahan_keputusan', 'peserta', 'kehadiran', 'operasi_venue', 'news'];
+  } else if (preset === 'PENJURIAN') {
+    ui.selectiveResetKeys = ['markah_juri', 'pengesahan_keputusan'];
+  } else if (preset === 'ALL') {
+    ui.selectiveResetKeys = SELECTIVE_RESET_GROUPS.flatMap(g => g.items.map(i => i.key));
+  } else {
+    ui.selectiveResetKeys = [];
+  }
+  rerenderSelectiveResetModalBody();
+}
+
+function toggleSelectiveResetKey(key) {
+  const set = new Set(ui.selectiveResetKeys || []);
+  if (set.has(key)) set.delete(key);
+  else set.add(key);
+  ui.selectiveResetKeys = Array.from(set);
+  rerenderSelectiveResetModalBody();
+}
+
+function updateSelectiveResetSubmitBtn() {
+  const chk = document.getElementById('sr-confirm-chk');
+  const btn = document.getElementById('btn-exec-selective-reset');
+  if (btn) btn.disabled = !(chk?.checked && (ui.selectiveResetKeys || []).length > 0);
+}
+
+function resetApprovalsForCurrentCategories(statusDefault = 'MENUNGGU_JURI') {
+  const edId = state.edisiAktif.edisi_id || `KOL${state.edisiAktif.tahun}`;
+  state.pengesahanFinalisAwal = {};
+  state.keputusanRasmi = {};
+  state.kategori.forEach(k => {
+    state.pengesahanFinalisAwal[k.kategori_id] = {
+      status: statusDefault,
+      no_rujukan: `FIN-${edId}-${k.kod}-01`,
+      disahkan_oleh: '',
+      masa_disahkan: '',
+      catatan_ketua_juri: '',
+      diserahkan_oleh: '',
+      masa_cetak: '',
+      bil_cetak: 0
+    };
+    state.keputusanRasmi[k.kategori_id] = {
+      status: statusDefault,
+      no_rujukan: `KEP-${edId}-${k.kod}-01`,
+      disahkan_oleh: '',
+      masa_disahkan: '',
+      catatan_ketua_juri: '',
+      diserahkan_mc_oleh: '',
+      masa_cetak_mc: '',
+      bil_cetak: 0
+    };
+  });
+}
+
+function executeSelectiveReset(e) {
+  e.preventDefault();
+  if (!hasRole('SUPER_ADMIN')) return;
+  const keys = Array.from(new Set(ui.selectiveResetKeys || []));
+  if (!keys.length) {
+    showToast('Sila pilih sekurang-kurangnya satu bahagian untuk direset.', 'warn');
+    return;
+  }
+  const mode = ui.selectiveResetMode || 'CLEAR';
+  const factory = deepClone(INITIAL_STATE);
+  const doneLabels = [];
+
+  if (keys.includes('venue_kategori_rubrik')) {
+    state.venues = deepClone(factory.venues);
+    state.kategori = deepClone(factory.kategori);
+    state.rubrik = deepClone(factory.rubrik);
+    doneLabels.push('Venue, Kategori & Rubrik');
+  }
+
+  if (keys.includes('peserta')) {
+    if (mode === 'FACTORY') {
+      state.peserta = deepClone(factory.peserta);
+      // Pulihkan akaun SSO peserta asal
+      const nonPeserta = state.ssoProfiles.filter(u => !u.peranan.includes('PESERTA_KETUA') && !u.peranan.includes('PESERTA_AHLI'));
+      const factoryPesertaSso = factory.ssoProfiles.filter(u => u.peranan.includes('PESERTA_KETUA') || u.peranan.includes('PESERTA_AHLI'));
+      state.ssoProfiles = [...nonPeserta, ...factoryPesertaSso];
+    } else {
+      state.peserta = [];
+      state.ssoProfiles = state.ssoProfiles.filter(u => !u.peranan.includes('PESERTA_KETUA') && !u.peranan.includes('PESERTA_AHLI'));
+      state.venues.forEach(v => {
+        v.peserta_semasa_id = null;
+        v.peserta_seterusnya_id = null;
+      });
+      clearJuriOfflineStore();
+    }
+    doneLabels.push('Pendaftaran Peserta & SSO Peserta');
+  }
+
+  if (keys.includes('markah_juri')) {
+    if (mode === 'FACTORY') {
+      state.peserta.forEach(p => {
+        const orig = factory.peserta.find(fp => fp.peserta_id === p.peserta_id);
+        p.markah_awal_juri = orig ? deepClone(orig.markah_awal_juri) : [];
+        p.markah_akhir_juri = orig ? deepClone(orig.markah_akhir_juri) : [];
+      });
+      clearJuriOfflineStore();
+    } else {
+      state.peserta.forEach(p => {
+        p.markah_awal_juri = [];
+        p.markah_akhir_juri = [];
+      });
+      clearJuriOfflineStore();
+      resetApprovalsForCurrentCategories('MENUNGGU_JURI');
+    }
+    doneLabels.push('Markah Penjurian & Luar Talian');
+  }
+
+  if (keys.includes('pengesahan_keputusan')) {
+    if (mode === 'FACTORY') {
+      state.pengesahanFinalisAwal = deepClone(factory.pengesahanFinalisAwal);
+      state.keputusanRasmi = deepClone(factory.keputusanRasmi);
+    } else {
+      resetApprovalsForCurrentCategories('MENUNGGU_JURI');
+    }
+    doneLabels.push('Pengesahan Finalis & Keputusan MC');
+  }
+
+  if (keys.includes('kehadiran')) {
+    if (mode === 'FACTORY') {
+      state.kehadiranVenue = deepClone(factory.kehadiranVenue);
+      state.venues.forEach(v => {
+        const fv = factory.venues.find(x => x.venue_id === v.venue_id);
+        if (fv) v.penonton = fv.penonton;
+      });
+      state.peserta.forEach(p => {
+        const fp = factory.peserta.find(x => x.peserta_id === p.peserta_id);
+        if (fp) {
+          p.hadir_akhir = Boolean(fp.hadir_akhir);
+          p.masa_hadir_akhir = fp.masa_hadir_akhir || '';
+          p.tarikh_hadir_akhir = fp.tarikh_hadir_akhir || '';
+        }
+      });
+    } else {
+      state.kehadiranVenue = [];
+      state.venues.forEach(v => { v.penonton = 0; });
+      state.peserta.forEach(p => {
+        p.hadir_akhir = false;
+        p.masa_hadir_akhir = '';
+        p.tarikh_hadir_akhir = '';
+      });
+      ui.checkedInVenues = {};
+      ui.visitorProfile = { visitor_id: '', nama: '', kategori: 'Guru / Warga Sekolah', kod_org: '', organisasi: '', daerah: '', negeri: '', email: '' };
+      try { localStorage.removeItem('kolokium_perak_visitor'); } catch (err) {}
+    }
+    doneLabels.push('Kehadiran Pengunjung & Finalis');
+  }
+
+  if (keys.includes('operasi_venue')) {
+    state.venues.forEach(v => {
+      const fv = factory.venues.find(x => x.venue_id === v.venue_id);
+      if (mode === 'FACTORY' && fv) {
+        v.status_venue = fv.status_venue;
+        v.status_pembentangan = fv.status_pembentangan;
+        v.peserta_semasa_id = state.peserta.some(p => p.peserta_id === fv.peserta_semasa_id) ? fv.peserta_semasa_id : null;
+        v.peserta_seterusnya_id = state.peserta.some(p => p.peserta_id === fv.peserta_seterusnya_id) ? fv.peserta_seterusnya_id : null;
+        v.aturcara = deepClone(fv.aturcara);
+      } else {
+        v.status_venue = 'REHAT';
+        v.status_pembentangan = 'REHAT';
+        v.peserta_semasa_id = null;
+        v.peserta_seterusnya_id = null;
+        (v.aturcara || []).forEach(a => { a.status = 'AKAN_DATANG'; });
+      }
+      v.kemaskini = formatNowTime();
+    });
+    doneLabels.push('Operasi Venue & Aturcara');
+  }
+
+  if (keys.includes('news')) {
+    state.news = mode === 'FACTORY' ? deepClone(factory.news) : [];
+    doneLabels.push('News Harian & Ticker LED');
+  }
+
+  if (keys.includes('staf_juri')) {
+    const activeAdmin = deepClone(getSsoUser());
+    const guestAcc = state.ssoProfiles.find(u => u.id === 'guest') || deepClone(factory.ssoProfiles[0]);
+    const pesertaAccounts = state.ssoProfiles.filter(u => u.peranan.includes('PESERTA_KETUA') || u.peranan.includes('PESERTA_AHLI'));
+    if (mode === 'FACTORY') {
+      const factoryStaff = factory.ssoProfiles.filter(u => u.id !== 'guest' && !u.peranan.includes('PESERTA_KETUA') && !u.peranan.includes('PESERTA_AHLI'));
+      state.ssoProfiles = [guestAcc, ...factoryStaff, ...pesertaAccounts];
+      state.panelJuriVenue = deepClone(factory.panelJuriVenue);
+    } else {
+      // Anti-Lockout: kekalkan guest + Super Admin aktif + akaun peserta sedia ada
+      state.ssoProfiles = [guestAcc, activeAdmin, ...pesertaAccounts];
+      state.panelJuriVenue = {};
+    }
+    ui.currentSsoId = activeAdmin.id;
+    doneLabels.push('Panel Juri & Staf (Super Admin dilindungi)');
+  }
+
+  if (keys.includes('pegawai')) {
+    state.pegawai = mode === 'FACTORY' ? deepClone(factory.pegawai) : [];
+    doneLabels.push('Direktori Pegawai ChatBot');
+  }
+
+  if (keys.includes('repositari')) {
+    state.repositari = mode === 'FACTORY' ? deepClone(factory.repositari) : [];
+    doneLabels.push('Repositari Lintas Tahun');
+  }
+
+  if (keys.includes('audit_logs')) {
+    state.auditLogs = [];
+    doneLabels.push('Log Audit Sistem');
+  }
+
+  syncUiReferencesAfterStateChange();
+  recordAudit(
+    'SUPER_ADMIN',
+    'SELECTIVE_RESET',
+    `Reset Bahagian Tertentu (${mode === 'CLEAR' ? 'Kosongkan' : 'Pulih Asal'}): ${doneLabels.join(', ')}.`
+  );
+  closeModal();
+  renderChrome();
+  renderCurrentPage();
+  showToast(`Berjaya mereset ${doneLabels.length} bahagian terpilih (${mode === 'CLEAR' ? 'Kosongkan Rekod' : 'Pulih Data Asal'})!`, 'warn');
+}
+
+// --- ONE BUTTON RESET ALL (DENGAN AMARAN KRITIKAL 2-LANGKAH) ---
+function openResetAllModal() {
+  if (!hasRole('SUPER_ADMIN')) return;
+  const st = getSystemDataStats();
+  const ed = state.edisiAktif;
+
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="bg-red-900 text-white p-5 flex items-center justify-between gap-3 border-b-4 border-red-500">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-red-600/60 border border-red-300 flex items-center justify-center text-xl shrink-0">⚠️</div>
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Amaran Kritikal · Zon Bahaya Super Admin</div>
+          <h3 class="font-heading font-extrabold text-base sm:text-lg">One Button Reset All Data</h3>
+        </div>
+      </div>
+      <button type="button" onclick="closeModal()" class="p-1 text-red-200 hover:text-white">✕</button>
+    </div>
+
+    <form onsubmit="executeResetAll(event)" class="p-5 space-y-4">
+      <!-- Kotak Amaran Merah & Ringkasan Impak -->
+      <div class="p-4 rounded-xl bg-red-50 border-2 border-red-400 space-y-2.5">
+        <div class="font-heading font-extrabold text-sm text-red-900">
+          ⛔ AMARAN: Tindakan ini akan menetapkan semula seluruh data edisi <u>${esc(ed.edisi_id)} (${esc(ed.tahun)})</u> dan tidak boleh diundur secara automatik!
+        </div>
+        <p class="text-xs text-red-800 leading-relaxed">
+          Data semasa yang bakal terjejas termasuk <strong>${st.peserta} Peserta</strong>, <strong>${st.markah} Rekod Markah Juri</strong>, <strong>${st.kehadiran} Rekod Kehadiran</strong>, <strong>${st.news} Berita</strong>, pengesahan Ketua Juri/MC serta simpanan luar talian pelayar (<code class="font-mono-code">localStorage</code>).
+        </p>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-red-200">
+          <span class="text-[11px] font-bold text-red-900">🛡 Akaun Super Admin aktif dilindungi (tidak terkunci keluar).</span>
+          <button type="button" onclick="exportAllSystemData(true)" class="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-[11px]">
+            ⬇ Export Backup JSON Dahulu
+          </button>
+        </div>
+      </div>
+
+      <!-- 2 Pilihan Mod Reset All -->
+      <div class="space-y-2">
+        <div class="text-xs font-extrabold text-[#111318]">Pilih Mod Reset All:</div>
+        <div class="grid sm:grid-cols-2 gap-2.5">
+          <label class="p-3 rounded-xl border-2 border-[#111318] bg-amber-50/70 cursor-pointer flex items-start gap-2.5">
+            <input type="radio" name="reset_all_mode" value="FACTORY" checked class="mt-0.5 accent-[#111318]" />
+            <div class="text-xs">
+              <div class="font-heading font-extrabold text-[#111318]">↺ Reset ke Data Asal (Factory Reset)</div>
+              <p class="text-[11px] text-slate-600 mt-0.5">Pulihkan keseluruhan sistem ke data demo asal (2027) &amp; kosongkan semua storan pelayar.</p>
+            </div>
+          </label>
+          <label class="p-3 rounded-xl border-2 border-red-300 bg-white cursor-pointer flex items-start gap-2.5">
+            <input type="radio" name="reset_all_mode" value="CLEAN_SLATE" class="mt-0.5 accent-red-600" />
+            <div class="text-xs">
+              <div class="font-heading font-extrabold text-red-900">🧹 Kosongkan Semua Operasi (0 Rekod)</div>
+              <p class="text-[11px] text-slate-600 mt-0.5">Kekalkan struktur Venue/Kategori/Rubrik/Pegawai &amp; Super Admin, kosongkan 100% peserta, markah, kehadiran &amp; berita.</p>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <!-- Pengesahan Keselamatan 2-Langkah -->
+      <div class="p-4 rounded-xl bg-[#F8F7F4] border border-slate-300 space-y-3">
+        <div class="text-xs font-extrabold text-[#111318]">Pengesahan Keselamatan 2-Langkah (Wajib):</div>
+        <label class="flex items-start gap-2.5 cursor-pointer text-xs text-slate-800">
+          <input id="ra-confirm-chk" type="checkbox" onchange="updateResetAllConfirmUi()" class="mt-0.5 w-4 h-4 accent-red-600 shrink-0" />
+          <span><strong>Langkah 1:</strong> Saya telah membaca amaran merah di atas dan saya bertanggungjawab penuh melaksanakan Reset All Data.</span>
+        </label>
+        <div>
+          <label for="ra-confirm-word" class="block text-xs font-bold text-slate-700 mb-1">
+            <strong>Langkah 2:</strong> Taip kata kunci <code class="px-1.5 py-0.5 rounded bg-red-100 text-red-800 font-mono-code font-extrabold">RESET ALL</code> untuk membuka kunci butang:
+          </label>
+          <input id="ra-confirm-word" type="text" autocomplete="off" placeholder="Taip RESET ALL di sini..." oninput="updateResetAllConfirmUi()"
+            class="w-full px-3.5 py-2 rounded-xl border-2 border-slate-300 focus:border-red-600 font-mono-code text-sm uppercase font-bold focus:outline-none" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal(); openSelectiveResetModal();" class="text-xs font-bold text-[#A16207] hover:underline">
+          ← Mahu reset bahagian tertentu sahaja?
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700">Batal</button>
+          <button id="btn-exec-reset-all" type="submit" disabled class="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-md transition">
+            ⚠ Sahkan &amp; Laksanakan Reset All
+          </button>
+        </div>
+      </div>
+    </form>
+  `, 'max-w-2xl');
+}
+
+function updateResetAllConfirmUi() {
+  const chk = document.getElementById('ra-confirm-chk');
+  const word = (document.getElementById('ra-confirm-word')?.value || '').trim().toUpperCase();
+  const btn = document.getElementById('btn-exec-reset-all');
+  if (btn) btn.disabled = !(chk?.checked && word === 'RESET ALL');
+}
+
+function executeResetAll(e) {
+  e.preventDefault();
+  if (!hasRole('SUPER_ADMIN')) return;
+  const chk = document.getElementById('ra-confirm-chk');
+  const word = (document.getElementById('ra-confirm-word')?.value || '').trim().toUpperCase();
+  if (!chk?.checked || word !== 'RESET ALL') {
+    showToast('Sila lengkapkan Langkah 1 & taip "RESET ALL" pada Langkah 2 terlebih dahulu.', 'error');
+    return;
+  }
+
+  const mode = document.querySelector('input[name="reset_all_mode"]:checked')?.value || 'FACTORY';
+  const currentAdmin = deepClone(getSsoUser());
+
+  if (mode === 'FACTORY') {
+    replaceStateData(INITIAL_STATE);
+    clearJuriOfflineStore();
+    ui.checkedInVenues = {};
+    ui.visitorProfile = { visitor_id: '', nama: '', kategori: 'Guru / Warga Sekolah', kod_org: '', organisasi: '', daerah: '', negeri: '', email: '' };
+    try {
+      localStorage.removeItem(STATE_STORAGE_KEY);
+      localStorage.removeItem('kolokium_perak_visitor');
+    } catch (err) {}
+    const adminAcc = state.ssoProfiles.find(u => u.id === 'admin') || state.ssoProfiles.find(u => u.peranan.includes('SUPER_ADMIN'));
+    if (adminAcc) ui.currentSsoId = adminAcc.id;
+    recordAudit('SUPER_ADMIN', 'RESET_ALL_FACTORY', 'Melaksanakan One Button Reset All (Mod Factory Reset — pulih data asal 2027 & bersihkan storan pelayar).');
+    closeModal();
+    renderChrome();
+    renderCurrentPage();
+    showToast('One Button Reset All selesai! Semua data dipulihkan ke tetapan asal sistem.', 'warn');
+  } else {
+    // CLEAN SLATE: kekalkan struktur + Super Admin aktif, kosongkan 100% rekod operasi
+    const guestAcc = state.ssoProfiles.find(u => u.id === 'guest') || deepClone(INITIAL_STATE.ssoProfiles[0]);
+    state.peserta = [];
+    state.kehadiranVenue = [];
+    state.news = [];
+    state.venues.forEach(v => {
+      v.status_venue = 'REHAT';
+      v.status_pembentangan = 'REHAT';
+      v.peserta_semasa_id = null;
+      v.peserta_seterusnya_id = null;
+      v.penonton = 0;
+      (v.aturcara || []).forEach(a => { a.status = 'AKAN_DATANG'; });
+      v.kemaskini = formatNowTime();
+    });
+    state.ssoProfiles = state.ssoProfiles.filter(u => !u.peranan.includes('PESERTA_KETUA') && !u.peranan.includes('PESERTA_AHLI'));
+    if (!state.ssoProfiles.some(u => u.id === 'guest')) state.ssoProfiles.unshift(guestAcc);
+    if (!state.ssoProfiles.some(u => u.id === currentAdmin.id)) state.ssoProfiles.push(currentAdmin);
+    ui.currentSsoId = currentAdmin.id;
+    resetApprovalsForCurrentCategories('MENUNGGU_JURI');
+    clearJuriOfflineStore();
+    ui.checkedInVenues = {};
+    ui.visitorProfile = { visitor_id: '', nama: '', kategori: 'Guru / Warga Sekolah', kod_org: '', organisasi: '', daerah: '', negeri: '', email: '' };
+    try { localStorage.removeItem('kolokium_perak_visitor'); } catch (err) {}
+    state.auditLogs = [];
+    syncUiReferencesAfterStateChange();
+    recordAudit('SUPER_ADMIN', 'RESET_ALL_CLEAN', `Melaksanakan One Button Reset All (Mod Clean Slate · 0 Rekod Operasi) bagi edisi ${state.edisiAktif.edisi_id}.`);
+    closeModal();
+    renderChrome();
+    renderCurrentPage();
+    showToast('One Button Reset All (Clean Slate) selesai! Semua rekod operasi kini 0 dan sedia untuk pendaftaran baharu.', 'warn');
+  }
+}
+
+// --- GENERATE NEW YEAR EVENT (WIZARD KITARAN EDISI TAHUN BERIKUTNYA) ---
+function shiftYearText(text, oldYr, newYr) {
+  if (!text) return '';
+  return String(text).replace(new RegExp(String(oldYr), 'g'), String(newYr));
+}
+
+function openGenerateNewYearModal() {
+  if (!hasRole('SUPER_ADMIN')) return;
+  const ed = state.edisiAktif;
+  const oldYr = Number(ed.tahun) || 2027;
+  const nextYr = oldYr + 1;
+  const st = getSystemDataStats();
+  const nextProgram = shiftYearText(ed.nama_program, oldYr, nextYr);
+  const nextTarikh = shiftYearText(ed.tarikh || `12 – 13 Ogos ${oldYr}`, oldYr, nextYr);
+  const nextHariAkhir = shiftYearText(ed.tarikh_hari_akhir || `13 Ogos ${oldYr}`, oldYr, nextYr);
+  const nextTutup = shiftYearText(ed.tarikh_tutup_daftar || `31 Julai ${oldYr}`, oldYr, nextYr);
+  const shortNext = `KOL${String(nextYr).slice(-2)}`;
+
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="kalumpang-pattern-dark text-white p-5 flex items-center justify-between gap-3 shrink-0">
+      <div class="flex items-center gap-3">
+        ${KALUMPANG_SVG(28, '#FACC15')}
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Wizard Multi-Tahun · Edisi Semasa: ${esc(ed.edisi_id)} (${oldYr})</div>
+          <h3 class="font-heading font-extrabold text-base sm:text-lg">Generate New Year Event (Jana Edisi Tahun Berikutnya)</h3>
+        </div>
+      </div>
+      <button type="button" onclick="closeModal()" class="p-1 text-slate-300 hover:text-white">✕</button>
+    </div>
+
+    <form onsubmit="executeGenerateNewYear(event)" class="p-5 space-y-4 overflow-y-auto">
+      <!-- Identiti Tahun Baharu -->
+      <div class="p-4 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-[#111318]">1. Tetapan Identiti &amp; Tarikh Edisi Baharu</div>
+          <span id="ny-code-preview" class="px-2.5 py-0.5 rounded-full bg-[#111318] text-amber-300 font-mono-code text-[11px] font-extrabold">
+            ID: KOL${nextYr} · Prefix Peserta: ${shortNext}-IN-001
+          </span>
+        </div>
+
+        <div class="grid sm:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Tahun Baharu *</label>
+            <input id="ny-tahun" required type="number" min="2024" max="2099" value="${nextYr}" oninput="updateNewYearCodePreview()"
+              class="w-full px-3 py-2 rounded-xl border-2 border-[#111318] font-mono-code font-extrabold text-sm bg-white" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Nama Program Baharu *</label>
+            <input id="ny-nama" required type="text" value="${esc(nextProgram)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white" />
+          </div>
+        </div>
+
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Anjuran *</label>
+            <input id="ny-anjuran" required type="text" value="${esc(ed.anjuran)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Dikuasakan Oleh *</label>
+            <input id="ny-dikuasakan" required type="text" value="${esc(ed.dikuasakan_oleh)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Tema Program</label>
+          <input id="ny-tema" type="text" value="${esc(ed.tema || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+        </div>
+
+        <div class="grid sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Tarikh Program</label>
+            <input id="ny-tarikh" type="text" value="${esc(nextTarikh)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Tarikh Hari Akhir</label>
+            <input id="ny-hari-akhir" type="text" value="${esc(nextHariAkhir)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Tarikh Tutup Daftar</label>
+            <input id="ny-tutup" type="text" value="${esc(nextTutup)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Pilihan Rollover & Arkib -->
+      <div class="p-4 rounded-xl bg-amber-50/70 border border-amber-300 space-y-2.5">
+        <div class="text-xs font-extrabold text-[#111318]">2. Pilihan Pemindahan Struktur &amp; Arkib Edisi ${oldYr}</div>
+
+        <label class="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
+          <input id="ny-opt-archive" type="checkbox" checked class="mt-0.5 w-4 h-4 accent-[#111318] shrink-0" />
+          <span><strong>Arkibkan Snapshot Penuh ${esc(ed.edisi_id)} (${oldYr})</strong> ke dalam senarai <em>Arkib Edisi Terdahulu</em> (${st.peserta} peserta, ${st.markah} markah, ${st.kehadiran} kehadiran) &amp; salin karya lulus ke <strong>Repositari Lintas Tahun</strong>.</span>
+        </label>
+
+        <label class="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
+          <input id="ny-opt-structure" type="checkbox" checked class="mt-0.5 w-4 h-4 accent-[#111318] shrink-0" />
+          <span><strong>Kekalkan Struktur Venue (${st.venues}), Kategori (${st.kategori}) &amp; Rubrik 50/50</strong> — kod finalis dikemaskini automatik (cth. <code class="font-mono-code">FIN-V6-${String(nextYr).slice(-2)}</code>), giliran &amp; penonton ditetapkan ke <code class="font-mono-code">0</code>.</span>
+        </label>
+
+        <label class="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
+          <input id="ny-opt-staff" type="checkbox" checked class="mt-0.5 w-4 h-4 accent-[#111318] shrink-0" />
+          <span><strong>Kekalkan Direktori Pegawai (${st.pegawai}) &amp; Lantikan Staf/Panel Juri (${st.staf})</strong> — hanya akaun SSO peserta tahun ${oldYr} (${st.pesertaSso}) dikeluarkan.</span>
+        </label>
+
+        <label class="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
+          <input id="ny-opt-clear-ops" type="checkbox" checked class="mt-0.5 w-4 h-4 accent-[#111318] shrink-0" />
+          <span><strong>Mulakan Rekod Operasi Baharu (Peserta = 0, Markah = 0, Kehadiran = 0)</strong> — reset status pengesahan <code class="font-mono-code">FIN/KEP</code> dengan no. rujukan baharu &amp; terbitkan 1 berita pembukaan rasmi edisi baharu.</span>
+        </label>
+
+        <label class="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
+          <input id="ny-opt-download" type="checkbox" class="mt-0.5 w-4 h-4 accent-emerald-700 shrink-0" />
+          <span><strong>Muat Turun Fail JSON Arkib ${esc(ed.edisi_id)} Secara Automatik</strong> ke komputer sebelum menukar ke tahun baharu.</span>
+        </label>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700">Batal</button>
+        <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold shadow-md">
+          ✨ Jana &amp; Aktifkan Edisi Tahun Baharu
+        </button>
+      </div>
+    </form>
+  `, 'max-w-2xl', true);
+}
+
+function updateNewYearCodePreview() {
+  const yr = Number(document.getElementById('ny-tahun')?.value) || (Number(state.edisiAktif.tahun) + 1);
+  const shortPrefix = `KOL${String(yr).slice(-2)}`;
+  const el = document.getElementById('ny-code-preview');
+  if (el) el.textContent = `ID: KOL${yr} · Prefix Peserta: ${shortPrefix}-IN-001`;
+}
+
+function executeGenerateNewYear(e) {
+  e.preventDefault();
+  if (!hasRole('SUPER_ADMIN')) return;
+
+  const oldEd = deepClone(state.edisiAktif);
+  const newYear = Number(document.getElementById('ny-tahun').value);
+  if (!newYear || newYear < 2024 || newYear > 2099) {
+    showToast('Sila masukkan tahun edisi yang sah (2024–2099).', 'error');
+    return;
+  }
+
+  const newEdisiId = `KOL${newYear}`;
+  const newKodSingkat = `KOL${String(newYear).slice(-2)}`;
+  const newNama = document.getElementById('ny-nama').value.trim() || oldEd.nama_program;
+  const newAnjuran = document.getElementById('ny-anjuran').value.trim() || oldEd.anjuran;
+  const newDikuasakan = document.getElementById('ny-dikuasakan').value.trim() || oldEd.dikuasakan_oleh;
+  const newTema = document.getElementById('ny-tema').value.trim() || oldEd.tema;
+  const newTarikh = document.getElementById('ny-tarikh').value.trim() || shiftYearText(oldEd.tarikh, oldEd.tahun, newYear);
+  const newHariAkhir = document.getElementById('ny-hari-akhir').value.trim() || shiftYearText(oldEd.tarikh_hari_akhir, oldEd.tahun, newYear);
+  const newTutup = document.getElementById('ny-tutup').value.trim() || shiftYearText(oldEd.tarikh_tutup_daftar, oldEd.tahun, newYear);
+
+  const optArchive = Boolean(document.getElementById('ny-opt-archive')?.checked);
+  const optStructure = Boolean(document.getElementById('ny-opt-structure')?.checked);
+  const optStaff = Boolean(document.getElementById('ny-opt-staff')?.checked);
+  const optClearOps = Boolean(document.getElementById('ny-opt-clear-ops')?.checked);
+  const optDownload = Boolean(document.getElementById('ny-opt-download')?.checked);
+
+  // 1. Opsyen Muat Turun JSON Arkib Tahun Lama
+  if (optDownload) {
+    const oldEnv = buildFullBackupEnvelope(state, false);
+    triggerJsonDownload(oldEnv, `Kolokium_Arkib_${oldEd.edisi_id}_${buildBackupTimestamp()}.json`);
+  }
+
+  // 2. Arkibkan Snapshot Edisi Semasa + Pindah Karya Layak ke Repositari Lintas Tahun
+  let promotedRepoCount = 0;
+  if (optArchive) {
+    const snapshotWithoutNestedArchives = deepClone(state);
+    snapshotWithoutNestedArchives.arkibEdisi = [];
+    const oldStats = getSystemDataStats();
+    const arkibRecord = {
+      arkib_id: `ARK-${oldEd.edisi_id}-${Date.now().toString().slice(-4)}`,
+      edisi_id: oldEd.edisi_id,
+      tahun: oldEd.tahun,
+      nama_program: oldEd.nama_program,
+      diarkib_pada: `${new Date().toLocaleDateString('ms-MY')} · ${formatNowTime()}`,
+      ringkasan: {
+        peserta: oldStats.peserta,
+        markah: oldStats.markah,
+        kehadiran: oldStats.kehadiran,
+        news: oldStats.news
+      },
+      snapshot: snapshotWithoutNestedArchives
+    };
+    if (!Array.isArray(state.arkibEdisi)) state.arkibEdisi = [];
+    state.arkibEdisi.unshift(arkibRecord);
+
+    // Pindahkan karya peserta lulus & terbuka/terhad SSO ke Repositari Lintas Tahun tanpa duplikasi
+    state.peserta
+      .filter(p => p.status_semakan === 'DILULUSKAN' && p.persetujuan_repositari !== 'EMBARGO_INOVASI')
+      .forEach(p => {
+        const exists = state.repositari.some(r => r.tahun === oldEd.tahun && r.tajuk.toLowerCase() === p.tajuk.toLowerCase());
+        if (!exists) {
+          const katObj = getKategori(p.kategori_id);
+          promotedRepoCount++;
+          state.repositari.unshift({
+            repo_id: `REP-${oldEd.tahun}-${String(state.repositari.length + 1).padStart(3, '0')}`,
+            tahun: oldEd.tahun,
+            kategori: katObj?.nama || 'Kolokium',
+            tajuk: p.tajuk,
+            penulis: p.nama_ketua,
+            organisasi: p.organisasi,
+            kata_kunci: [katObj?.kod || 'KOL', `Arkib ${oldEd.tahun}`, p.negeri || 'PERAK'],
+            abstrak: p.abstrak || p.butiran_led || '',
+            tahap_akses: p.persetujuan_repositari || 'TERHAD_SSO',
+            lihat: 0,
+            muat_turun: 0
+          });
+        }
+      });
+  }
+
+  // 3. Kemaskini Identiti Edisi Baharu
+  state.edisiAktif = {
+    ...state.edisiAktif,
+    edisi_id: newEdisiId,
+    kod_singkat: newKodSingkat,
+    tahun: newYear,
+    nama_program: newNama,
+    singkatan: newNama,
+    anjuran: newAnjuran,
+    dikuasakan_oleh: newDikuasakan,
+    tema: newTema,
+    tarikh: newTarikh,
+    tarikh_hari_akhir: newHariAkhir,
+    tarikh_tutup_daftar: newTutup,
+    status_pendaftaran: 'BUKA'
+  };
+
+  // 4. Struktur Venue, Kategori & Rubrik
+  const shortYr2 = String(newYear).slice(-2);
+  if (!optStructure) {
+    const def = deepClone(INITIAL_STATE);
+    state.venues = def.venues;
+    state.kategori = def.kategori;
+    state.rubrik = def.rubrik;
+  }
+  state.venues.forEach(v => {
+    v.kod_finalis_hari_ini = `FIN-${v.venue_id}-${shortYr2}`;
+    if (optClearOps) {
+      v.status_venue = 'REHAT';
+      v.status_pembentangan = 'REHAT';
+      v.peserta_semasa_id = null;
+      v.peserta_seterusnya_id = null;
+      v.penonton = 0;
+      (v.aturcara || []).forEach(a => { a.status = 'AKAN_DATANG'; });
+      v.kemaskini = formatNowTime();
+    }
+  });
+
+  // 5. Staf/Juri & Pegawai
+  const currentAdmin = deepClone(getSsoUser());
+  const guestAcc = state.ssoProfiles.find(u => u.id === 'guest') || deepClone(INITIAL_STATE.ssoProfiles[0]);
+  if (optStaff) {
+    if (optClearOps) {
+      state.ssoProfiles = state.ssoProfiles.filter(u => !u.peranan.includes('PESERTA_KETUA') && !u.peranan.includes('PESERTA_AHLI'));
+    }
+  } else {
+    state.ssoProfiles = [guestAcc, currentAdmin];
+    state.panelJuriVenue = {};
+    state.pegawai = [];
+  }
+  if (!state.ssoProfiles.some(u => u.id === currentAdmin.id)) state.ssoProfiles.push(currentAdmin);
+  ui.currentSsoId = currentAdmin.id;
+
+  // 6. Kosongkan Rekod Operasi Tahun Lama & Jana Berita Pembukaan Edisi Baharu
+  if (optClearOps) {
+    state.peserta = [];
+    state.kehadiranVenue = [];
+    state.news = [
+      {
+        news_id: `NWS-${newYear}-001`,
+        tarikh: `${newTarikh.split('–')[0].trim()} · ${formatNowTime()}`,
+        kategori: 'PENGUMUMAN',
+        tajuk: `Pendaftaran Rasmi ${newNama} (${newYear}) Kini Dibuka!`,
+        ringkasan: `Edisi baharu ${newEdisiId} diaktifkan. Pendaftaran peserta dibuka sehingga ${newTutup} merentasi ${state.kategori.length} kategori dan ${state.venues.length} venue.`,
+        kandungan: `Selamat datang ke ${newNama} (${newYear}) — ${newAnjuran}, ${newDikuasakan}. Semua peserta baharu boleh mula mendaftar melalui Modul Pendaftaran dan menyemak bahan rujukan tahun lepas di Repositari Lintas Tahun.`,
+        penulis: 'Super Admin & Urusetia Induk',
+        papar_ticker_led: true,
+        pinned: true,
+        warna_kad: 'from-neutral-900 to-neutral-800'
+      }
+    ];
+    resetApprovalsForCurrentCategories('MENUNGGU_JURI');
+    clearJuriOfflineStore();
+    ui.checkedInVenues = {};
+  }
+
+  syncUiReferencesAfterStateChange();
+  recordAudit(
+    'SUPER_ADMIN',
+    'GENERATE_NEW_YEAR',
+    `Menjana & mengaktifkan Edisi Baharu ${newEdisiId} (${newYear}) daripada ${oldEd.edisi_id}. Arkib disimpan: ${optArchive ? 'YA' : 'TIDAK'}${promotedRepoCount ? ` (+${promotedRepoCount} karya ke Repositari)` : ''}.`
+  );
+  closeModal();
+  renderChrome();
+  renderCurrentPage();
+  showToast(`✨ Edisi Baharu ${newEdisiId} (${newYear}) berjaya dijana & diaktifkan!${optArchive ? ` Arkib ${oldEd.edisi_id} disimpan.` : ''}`);
+}
+
+function downloadArchivedEdition(arkibId) {
+  if (!hasRole('SUPER_ADMIN')) return;
+  const ar = (state.arkibEdisi || []).find(a => a.arkib_id === arkibId);
+  if (!ar || !ar.snapshot) return;
+  const env = buildFullBackupEnvelope(ar.snapshot, false);
+  const filename = `Kolokium_Arkib_${ar.edisi_id}_${buildBackupTimestamp()}.json`;
+  triggerJsonDownload(env, filename);
+  recordAudit('SUPER_ADMIN', 'EXPORT_ARKIB', `Memuat turun fail JSON arkib edisi ${ar.edisi_id} (${filename}).`);
+  showToast(`Arkib ${ar.edisi_id} berjaya dimuat turun (${filename}).`);
+}
+
+function confirmRestoreArchivedEdition(arkibId) {
+  if (!hasRole('SUPER_ADMIN')) return;
+  const ar = (state.arkibEdisi || []).find(a => a.arkib_id === arkibId);
+  if (!ar) return;
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="p-6 space-y-4">
+      <h3 class="font-heading font-extrabold text-lg text-[#111318]">Pulihkan Arkib Edisi ${esc(ar.edisi_id)} (${esc(ar.tahun)})?</h3>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        Tindakan ini akan mengembalikan keseluruhan sistem ke snapshot <strong>${esc(ar.nama_program)} (${esc(ar.tahun)})</strong> yang diarkibkan pada ${esc(ar.diarkib_pada)} (${ar.ringkasan?.peserta || 0} peserta, ${ar.ringkasan?.kehadiran || 0} kehadiran). Senarai Arkib Edisi akan terus dikekalkan.
+      </p>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold">Batal</button>
+        <button type="button" onclick="executeRestoreArchivedEdition('${esc(ar.arkib_id)}')" class="px-5 py-2 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold">↺ Ya, Pulihkan Edisi ${esc(ar.tahun)}</button>
+      </div>
+    </div>
+  `);
+}
+
+function executeRestoreArchivedEdition(arkibId) {
+  if (!hasRole('SUPER_ADMIN')) return;
+  const existingArchives = deepClone(state.arkibEdisi || []);
+  const ar = existingArchives.find(a => a.arkib_id === arkibId);
+  if (!ar || !ar.snapshot) return;
+  const restored = deepClone(ar.snapshot);
+  restored.arkibEdisi = existingArchives;
+  replaceStateData(restored);
+  clearJuriOfflineStore();
+  const adminAcc = state.ssoProfiles.find(u => u.id === 'admin') || state.ssoProfiles.find(u => u.peranan?.includes('SUPER_ADMIN'));
+  if (adminAcc) ui.currentSsoId = adminAcc.id;
+  recordAudit('SUPER_ADMIN', 'PULIH_ARKIB_EDISI', `Memulihkan sistem daripada arkib edisi ${ar.edisi_id} (${ar.tahun}).`);
+  closeModal();
+  renderChrome();
+  renderCurrentPage();
+  showToast(`Sistem berjaya dipulihkan ke Arkib Edisi ${ar.edisi_id} (${ar.tahun})!`);
 }
 
 function normalizeMalaysiaWa(raw) {
@@ -8790,6 +10253,8 @@ function saveEditionConfig(e) {
   state.edisiAktif.nama_program = document.getElementById('cfg-nama-program').value.trim();
   state.edisiAktif.singkatan = state.edisiAktif.nama_program;
   state.edisiAktif.tahun = Number(document.getElementById('cfg-tahun').value) || 2027;
+  state.edisiAktif.edisi_id = `KOL${state.edisiAktif.tahun}`;
+  state.edisiAktif.kod_singkat = `KOL${String(state.edisiAktif.tahun).slice(-2)}`;
   state.edisiAktif.anjuran = document.getElementById('cfg-anjuran').value.trim();
   state.edisiAktif.dikuasakan_oleh = document.getElementById('cfg-dikuasakan').value.trim();
   recordAudit('SUPER_ADMIN', 'UBAH_IDENTITI', `Kemaskini identiti: ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}).`);

@@ -67,6 +67,7 @@ function makePortraitSvg(initials, accent = '#FACC15', bg = '#1E2433') {
 const INITIAL_STATE = {
   edisiAktif: {
     edisi_id: 'KOL2027',
+    kod_singkat: 'KOL27',
     tahun: 2027,
     nama_program: 'Kolokium XXXXX',
     singkatan: 'Kolokium XXXXX',
@@ -1093,6 +1094,9 @@ const INITIAL_STATE = {
       bil_cetak: 0
     }
   },
+
+  // Arkib_Edisi (Snapshot tahunan yang dijana semasa Generate New Year Event)
+  arkibEdisi: [],
 
   // Audit_Log (Rekod Tindakan Sensitif Sistem)
   auditLogs: [
