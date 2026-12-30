@@ -12,6 +12,11 @@ const ui = {
   ledModeOpen: false,
   chatbotDrawerOpen: false,
 
+  // Laman Utama (Marquee & Direktori Peserta Berdaftar)
+  homePesertaKat: 'ALL',
+  homePesertaQuery: '',
+  homeMarqueePaused: false,
+
   // Modul 1: Pendaftaran & Portal Peserta
   daftarTab: 'borang',
   daftarKategori: 'CAT_IN',
@@ -406,7 +411,7 @@ function formatNowTime() {
   return new Date().toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', hour12: true });
 }
 
-const STATE_STORAGE_KEY = 'kolokium_perak_state_v2';
+const STATE_STORAGE_KEY = 'kolokium_perak_state_v3';
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -427,6 +432,15 @@ function ensureStateDefaults(target) {
   if (!target.edisiAktif.kod_singkat) {
     target.edisiAktif.kod_singkat = `KOL${String(target.edisiAktif.tahun || 2027).slice(-2)}`;
   }
+  if (!target.edisiAktif.tarikh_tutup_iso) target.edisiAktif.tarikh_tutup_iso = fallback.edisiAktif.tarikh_tutup_iso;
+  if (!target.edisiAktif.tarikh_mula_iso) target.edisiAktif.tarikh_mula_iso = fallback.edisiAktif.tarikh_mula_iso;
+  if (!target.edisiAktif.tarikh_hari_akhir_iso) target.edisiAktif.tarikh_hari_akhir_iso = fallback.edisiAktif.tarikh_hari_akhir_iso;
+  if (!target.edisiAktif.countdown_sasaran) target.edisiAktif.countdown_sasaran = fallback.edisiAktif.countdown_sasaran;
+  if (!target.edisiAktif.fasa_semasa) target.edisiAktif.fasa_semasa = fallback.edisiAktif.fasa_semasa;
+  if (!Array.isArray(target.edisiAktif.garis_masa) || !target.edisiAktif.garis_masa.length) {
+    target.edisiAktif.garis_masa = fallback.edisiAktif.garis_masa;
+  }
+  if (!Array.isArray(target.dokumenRasmi)) target.dokumenRasmi = fallback.dokumenRasmi;
   if (!Array.isArray(target.ssoProfiles) || !target.ssoProfiles.length) target.ssoProfiles = fallback.ssoProfiles;
   if (!target.panelJuriVenue || typeof target.panelJuriVenue !== 'object') target.panelJuriVenue = {};
   if (!Array.isArray(target.kategori)) target.kategori = [];
@@ -984,42 +998,350 @@ function renderCurrentPage() {
   }
 
   if (ui.ledModeOpen) renderLedOverlay();
+  if (ui.currentPage === 'utama') updateHomeCountdownClock();
   refreshIcons();
 }
 
 // ==========================================================================
 // HALAMAN UTAMA (PORTAL AWAM — BERIDENTITI NEGERI PERAK)
 // ==========================================================================
+function getActivePublicPeserta() {
+  return state.peserta.filter(p => p.status_semakan !== 'DIBATALKAN' && p.status_semakan !== 'TARIK_DIRI');
+}
+
+function getHomeCountdownTargetInfo() {
+  const ed = state.edisiAktif || {};
+  const mode = ed.countdown_sasaran || 'HARI_KOLOKIUM';
+  if (mode === 'TUTUP_DAFTAR') {
+    return {
+      mode,
+      title: ed.countdown_label_khusus || 'Baki Masa Tutup Pendaftaran Peserta',
+      dateLabel: ed.tarikh_tutup_daftar || `31 Julai ${ed.tahun || 2027}`,
+      iso: ed.tarikh_tutup_iso || `${ed.tahun || 2027}-07-31T23:59`
+    };
+  }
+  if (mode === 'HARI_AKHIR') {
+    return {
+      mode,
+      title: ed.countdown_label_khusus || 'Kiraan Detik Hari Pusingan Akhir & Penutupan',
+      dateLabel: ed.tarikh_hari_akhir || `13 Ogos ${ed.tahun || 2027}`,
+      iso: ed.tarikh_hari_akhir_iso || `${ed.tahun || 2027}-08-13T08:30`
+    };
+  }
+  return {
+    mode: 'HARI_KOLOKIUM',
+    title: ed.countdown_label_khusus || `Kiraan Detik Hari Pembukaan ${ed.nama_program || 'Kolokium'}`,
+    dateLabel: ed.tarikh || `12 – 13 Ogos ${ed.tahun || 2027}`,
+    iso: ed.tarikh_mula_iso || `${ed.tahun || 2027}-08-12T08:30`
+  };
+}
+
+function computeCountdownParts(isoStr) {
+  const targetMs = new Date(isoStr).getTime();
+  if (Number.isNaN(targetMs)) {
+    return { reached: false, days: 0, hours: 0, mins: 0, secs: 0 };
+  }
+  const diff = targetMs - Date.now();
+  if (diff <= 0) {
+    return { reached: true, days: 0, hours: 0, mins: 0, secs: 0 };
+  }
+  const totalSec = Math.floor(diff / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return { reached: false, days, hours, mins, secs };
+}
+
+function updateHomeCountdownClock() {
+  const dEl = document.getElementById('home-cd-days');
+  if (!dEl) return;
+  const target = getHomeCountdownTargetInfo();
+  const c = computeCountdownParts(target.iso);
+  const pad = n => String(n).padStart(2, '0');
+  dEl.textContent = String(c.days);
+  const hEl = document.getElementById('home-cd-hours');
+  const mEl = document.getElementById('home-cd-mins');
+  const sEl = document.getElementById('home-cd-secs');
+  const stEl = document.getElementById('home-cd-status');
+  if (hEl) hEl.textContent = pad(c.hours);
+  if (mEl) mEl.textContent = pad(c.mins);
+  if (sEl) sEl.textContent = pad(c.secs);
+  if (stEl) {
+    stEl.textContent = c.reached ? '● TARIKH SASARAN SEDANG BERLANGSUNG / DICAPAI' : `● SASARAN: ${target.dateLabel}`;
+  }
+}
+
+function toggleHomeMarquee() {
+  ui.homeMarqueePaused = !ui.homeMarqueePaused;
+  const track = document.getElementById('home-marquee-track');
+  const btn = document.getElementById('btn-toggle-marquee');
+  if (track) track.classList.toggle('marquee-paused', ui.homeMarqueePaused);
+  if (btn) btn.innerHTML = ui.homeMarqueePaused ? '▶ Sambung Gerak' : '⏸ Jeda Marquee';
+}
+
+function selectHomeCategoryCard(katId) {
+  ui.homePesertaKat = katId;
+  renderCurrentPage();
+  setTimeout(() => {
+    document.getElementById('home-peserta-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 50);
+}
+
+function getFilteredHomePeserta() {
+  const list = getActivePublicPeserta();
+  const q = (ui.homePesertaQuery || '').trim().toLowerCase();
+  return list.filter(p => {
+    if (ui.homePesertaKat !== 'ALL' && p.kategori_id !== ui.homePesertaKat) return false;
+    if (q) {
+      const hay = `${p.peserta_id} ${p.tajuk} ${p.nama_ketua} ${(p.ahli || []).join(' ')} ${p.organisasi} ${p.daerah || ''} ${p.negeri || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderHomePesertaListHtml() {
+  const items = getFilteredHomePeserta();
+  if (!items.length) {
+    return `<div class="p-8 text-center text-xs text-slate-500">Tiada penyertaan berdaftar yang sepadan dengan carian atau penapis kategori ini.</div>`;
+  }
+  return items.map((p, idx) => {
+    const kat = getKategori(p.kategori_id);
+    const vAwal = getVenue(p.venue_awal_id);
+    const isFin = isPesertaFinalist(p);
+    const ahliCount = (p.ahli_detail?.length ? p.ahli_detail : (p.ahli || [])).length;
+    return `
+      <div onclick="openPublicPesertaModal('${p.peserta_id}')" class="p-4 hover:bg-amber-50/50 transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-start gap-3.5 min-w-0 flex-1">
+          ${getAvatarHtml(p, 'w-12 h-12')}
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#111318] text-amber-300">#${idx + 1} · ${esc(p.peserta_id)}</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-300">${esc(kat?.nama || p.kategori_id)}</span>
+              ${vAwal ? `<span class="text-[10px] font-mono-code font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">${esc(vAwal.kod)}</span>` : ''}
+              ${isFin ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-[#111318]">★ FINALIS</span>` : ''}
+            </div>
+            <h4 class="font-heading font-bold text-sm text-[#111318] leading-snug">${esc(p.tajuk)}</h4>
+            <div class="text-xs text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span class="font-semibold">${esc(p.nama_ketua)}${ahliCount ? ` <span class="text-slate-500 font-normal">(+${ahliCount} ahli)</span>` : ''}</span>
+              <span class="text-slate-300">•</span>
+              <span class="text-[#A16207] font-semibold">${esc(p.organisasi)}</span>
+              ${(p.daerah || p.negeri) ? `<span class="text-[11px] text-slate-500">(${esc([p.daerah, p.negeri].filter(Boolean).join(', '))})</span>` : ''}
+            </div>
+          </div>
+        </div>
+        <button type="button" onclick="event.stopPropagation(); openPublicPesertaModal('${p.peserta_id}');" class="px-3.5 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#111318] text-[#111318] hover:text-amber-300 border border-[#E5E2DA] text-xs font-extrabold whitespace-nowrap transition shrink-0">
+          Lihat Sinopsis →
+        </button>
+      </div>`;
+  }).join('');
+}
+
+function updateHomePesertaListDom() {
+  const host = document.getElementById('home-peserta-list');
+  const countBadge = document.getElementById('home-peserta-filtered-count');
+  if (host) host.innerHTML = renderHomePesertaListHtml();
+  if (countBadge) countBadge.textContent = `${getFilteredHomePeserta().length} Dipaparkan`;
+}
+
+function openPublicPesertaModal(pesertaId) {
+  const p = getPeserta(pesertaId);
+  if (!p) return;
+  const kat = getKategori(p.kategori_id);
+  const vAwal = getVenue(p.venue_awal_id);
+  const isFin = isPesertaFinalist(p);
+  const ahliNames = (p.ahli_detail?.length ? p.ahli_detail.map(a => a.nama) : (p.ahli || [])).filter(Boolean);
+
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="kalumpang-pattern-dark text-white p-5 flex items-start justify-between gap-3">
+      <div class="flex items-center gap-3.5 min-w-0">
+        ${getAvatarHtml(p, 'w-14 h-14')}
+        <div class="min-w-0 space-y-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-mono-code text-[11px] font-extrabold px-2.5 py-0.5 rounded bg-amber-400 text-[#111318]">${esc(p.peserta_id)}</span>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-white/15 text-amber-200">${esc(kat?.nama || '')}</span>
+            ${isFin ? `<span class="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-500 text-white">★ FINALIS RASMI</span>` : ''}
+          </div>
+          <h3 class="font-heading font-extrabold text-base leading-snug">${esc(p.tajuk)}</h3>
+        </div>
+      </div>
+      <button type="button" onclick="closeModal()" class="p-1 text-slate-300 hover:text-white shrink-0">✕</button>
+    </div>
+    <div class="p-5 space-y-4 text-xs">
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div class="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-1">
+          <div class="text-[10px] font-bold uppercase text-[#A16207]">Pembentang &amp; Pasukan</div>
+          <div class="font-heading font-bold text-sm text-[#111318]">${esc(p.nama_ketua)}</div>
+          ${ahliNames.length ? `<div class="text-[11px] text-slate-600">Ahli: ${esc(ahliNames.join(', '))}</div>` : `<div class="text-[11px] text-slate-500">Penyertaan Individu</div>`}
+        </div>
+        <div class="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-1">
+          <div class="text-[10px] font-bold uppercase text-[#A16207]">Organisasi &amp; Lokasi</div>
+          <div class="font-bold text-[#111318]">${esc(p.organisasi)}</div>
+          <div class="text-[11px] text-slate-600">${esc([p.daerah, p.negeri].filter(Boolean).join(', ') || 'Malaysia')}</div>
+        </div>
+      </div>
+      <div class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-300 space-y-1">
+        <div class="text-[10px] font-bold uppercase text-amber-950">Sinopsis Ringkas</div>
+        <div class="text-slate-800 leading-relaxed">${esc(p.butiran_led || p.abstrak || 'Tiada sinopsis ringkas.')}</div>
+      </div>
+      ${p.abstrak && p.abstrak !== p.butiran_led ? `
+        <div class="space-y-1">
+          <div class="text-[11px] font-bold uppercase text-slate-500">Abstrak Penuh</div>
+          <p class="text-slate-700 leading-relaxed">${esc(p.abstrak)}</p>
+        </div>
+      ` : ''}
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
+        <span>Venue Pusingan Awal: <strong class="text-[#111318]">${esc(vAwal?.nama || p.venue_awal_id || 'Akan Ditetapkan')}</strong>${p.masa_slot ? ` (${esc(p.masa_slot)})` : ''}</span>
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-[#111318] text-amber-300 text-xs font-extrabold">Tutup</button>
+      </div>
+    </div>
+  `);
+}
+
+function openOfficialDocPreview(docId) {
+  const doc = (state.dokumenRasmi || []).find(d => d.doc_id === docId);
+  if (!doc) return;
+  doc.muat_turun = Number(doc.muat_turun || 0) + 1;
+  saveStateToStorage();
+  renderCurrentPage();
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="kalumpang-pattern-dark text-white p-5 flex items-center justify-between gap-3">
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">${esc(doc.kategori)} · ${esc(doc.kemaskini)}</div>
+        <h3 class="font-heading font-extrabold text-base">${esc(doc.tajuk)}</h3>
+      </div>
+      <button type="button" onclick="closeModal()" class="p-1 text-slate-300 hover:text-white">✕</button>
+    </div>
+    <div class="p-5 space-y-4 text-xs">
+      <div class="p-4 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="px-2.5 py-0.5 rounded bg-[#111318] text-amber-300 font-mono-code font-bold text-[11px]">${esc(doc.format)}</span>
+          <span class="text-slate-500 font-mono-code">Jumlah muat turun: <strong>${doc.muat_turun}</strong></span>
+        </div>
+        <p class="text-slate-700 leading-relaxed">${esc(doc.penerangan)}</p>
+        <div class="text-[11px] text-slate-500 font-mono-code break-all">Pautan Dokumen: ${esc(doc.url || '(Templat Prototaip)')}</div>
+      </div>
+      <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 font-semibold">
+        ✔ Simulasi muat turun direkodkan. Dalam versi produksi Google Workspace, butang ini akan terus membuka / memuat turun fail rasmi daripada Google Drive SSTP JPN Perak.
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700">Tutup</button>
+        <button type="button" onclick="showToast('⬇ Memuat turun ${esc(doc.tajuk)} (${esc(doc.format)})...'); closeModal();" class="px-5 py-2 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold">
+          ⬇ Sahkan Muat Turun Fail
+        </button>
+      </div>
+    </div>
+  `);
+}
+
 function renderUtama() {
+  const ed = state.edisiAktif;
   const v6 = state.venues.find(v => v.isDewanBesar) || state.venues[0];
   const p6 = v6 && v6.peserta_semasa_id ? getPeserta(v6.peserta_semasa_id) : null;
   const liveCount = state.venues.filter(v => v.status_venue === 'LIVE').length;
   const totalViewers = state.venues.reduce((s, v) => s + (v.penonton || 0), 0);
 
+  // 1. Breaking News Strip (Cadangan #5)
+  const tickerNews = state.news.filter(n => n.papar_ticker_led);
+  const breakingList = tickerNews.length ? tickerNews : state.news.slice(0, 3);
+
+  // 2. Statistik Penyertaan Aktif (Keseluruhan & Mengikut Kategori)
+  const activePeserta = getActivePublicPeserta();
+  const totalActive = activePeserta.length;
+  const uniqueOrgs = new Set(activePeserta.map(p => (p.organisasi || '').trim().toUpperCase()).filter(Boolean)).size;
+  const uniqueNegeriMap = {};
+  const uniqueDaerahMap = {};
+  activePeserta.forEach(p => {
+    const neg = (p.negeri || 'PERAK').trim().toUpperCase();
+    const dae = (p.daerah || 'LAIN-LAIN').trim().toUpperCase();
+    uniqueNegeriMap[neg] = (uniqueNegeriMap[neg] || 0) + 1;
+    uniqueDaerahMap[dae] = (uniqueDaerahMap[dae] || 0) + 1;
+  });
+  const negeriSorted = Object.entries(uniqueNegeriMap).sort((a, b) => b[1] - a[1]);
+  const daerahSorted = Object.entries(uniqueDaerahMap).sort((a, b) => b[1] - a[1]);
+
+  // 3. Countdown & Garis Masa 4 Fasa (Cadangan #1)
+  const cdTarget = getHomeCountdownTargetInfo();
+  const cdInit = computeCountdownParts(cdTarget.iso);
+  const pad2 = n => String(n).padStart(2, '0');
+  const timeline = Array.isArray(ed.garis_masa) && ed.garis_masa.length ? ed.garis_masa : INITIAL_STATE.edisiAktif.garis_masa;
+  const currentPhaseIdx = Math.max(0, timeline.findIndex(item => item.id === ed.fasa_semasa));
+
+  // 4. Papan Rasmi Finalis (Diselaraskan Pengesahan Ketua Juri — Cadangan #3)
+  const activeKatsWithEntries = state.kategori.filter(k => activePeserta.some(p => p.kategori_id === k.kategori_id));
+
+  // 5. Marquee Cards (Duplicate list for seamless infinite CSS scroll)
+  const marqueeCardHtml = (p) => {
+    const kat = getKategori(p.kategori_id);
+    const ahliCount = (p.ahli_detail?.length ? p.ahli_detail : (p.ahli || [])).length;
+    return `
+      <div onclick="openPublicPesertaModal('${p.peserta_id}')" class="w-[310px] sm:w-[345px] shrink-0 rounded-2xl bg-white border border-[#E5E2DA] hover:border-amber-400 shadow-sm hover:shadow-md p-4 cursor-pointer transition flex flex-col justify-between gap-3">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2 py-0.5 rounded-md bg-[#111318] text-amber-300 font-mono-code text-[10px] font-extrabold">${esc(kat?.nama || p.kategori_id)}</span>
+            <span class="font-mono-code text-[10px] font-bold text-[#A16207]">${esc(p.peserta_id)}</span>
+          </div>
+          <h4 class="font-heading font-bold text-xs sm:text-sm text-[#111318] leading-snug line-clamp-2">${esc(p.tajuk)}</h4>
+        </div>
+        <div class="pt-2.5 border-t border-slate-100 flex items-center gap-2.5">
+          ${getAvatarHtml(p, 'w-9 h-9')}
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-[#111318] truncate">${esc(p.nama_ketua)}${ahliCount ? ` (+${ahliCount})` : ''}</div>
+            <div class="text-[11px] text-[#A16207] font-semibold truncate">${esc(p.organisasi)}</div>
+            <div class="text-[10px] text-slate-500 truncate">${esc([p.daerah, p.negeri].filter(Boolean).join(', ') || 'Malaysia')}</div>
+          </div>
+        </div>
+      </div>`;
+  };
+
   return `
   <div class="space-y-8 view-enter">
-    <!-- HERO BANNER WARISAN PERAK -->
+    <!-- 0. JALUR PENGUMUMAN TERKINI (BREAKING NEWS STRIP · UNIT PUBLISITI) -->
+    ${breakingList.length ? `
+      <div class="rounded-xl bg-[#111318] text-white border border-amber-400/40 overflow-hidden shadow-md flex items-center">
+        <div class="px-3.5 py-2.5 bg-amber-400 text-[#111318] font-heading font-extrabold text-[11px] uppercase tracking-wider shrink-0 flex items-center gap-1.5 z-10">
+          <span class="live-dot"></span>
+          <span>Terkini</span>
+        </div>
+        <div class="flex-1 overflow-hidden py-2">
+          <div class="ticker-track items-center gap-8 text-xs">
+            ${[...breakingList, ...breakingList].map(n => `
+              <button type="button" onclick="openNewsModal('${n.news_id}')" class="inline-flex items-center gap-2 hover:text-amber-300 transition whitespace-nowrap">
+                <span class="px-1.5 py-0.5 rounded bg-white/10 text-amber-300 font-mono-code text-[10px] font-bold">${esc(n.kategori)}</span>
+                <span class="font-semibold">${esc(n.tajuk)}</span>
+                <span class="text-amber-400/60 mx-2">✦</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    ` : ''}
+
+    <!-- 1. HERO BANNER WARISAN PERAK -->
     <section class="kalumpang-pattern-dark text-white rounded-2xl overflow-hidden shadow-xl border border-amber-400/30 relative">
       <div class="perak-tristripe"></div>
       <div class="p-6 sm:p-10 grid lg:grid-cols-12 gap-8 items-center">
         <div class="lg:col-span-7 space-y-5">
           <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-bold">
             ${KALUMPANG_SVG(18, '#FACC15')}
-            <span>EDISI RASMI ${esc(state.edisiAktif.tahun)} · NEGERI PERAK DARUL RIDZUAN</span>
+            <span>EDISI RASMI ${esc(ed.tahun)} · NEGERI PERAK DARUL RIDZUAN</span>
           </div>
 
           <div class="space-y-2">
             <h2 class="text-2xl sm:text-4xl font-extrabold leading-tight text-white">
-              ${esc(state.edisiAktif.nama_program)}
+              ${esc(ed.nama_program)}
             </h2>
             <div class="space-y-1 border-l-2 border-amber-400 pl-3.5 py-0.5">
-              <p class="text-sm sm:text-base font-bold text-amber-300 leading-snug">${esc(state.edisiAktif.anjuran)}</p>
-              <p class="text-xs sm:text-sm font-medium text-slate-200 leading-snug">${esc(state.edisiAktif.dikuasakan_oleh)}</p>
+              <p class="text-sm sm:text-base font-bold text-amber-300 leading-snug">${esc(ed.anjuran)}</p>
+              <p class="text-xs sm:text-sm font-medium text-slate-200 leading-snug">${esc(ed.dikuasakan_oleh)}</p>
             </div>
           </div>
 
           <p class="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
-            "${esc(state.edisiAktif.tema)}" — Pusat maklumat rasmi pendaftaran peserta, siaran langsung YouTube Live 6 venue, papan pemuka pembentangan, berita publisiti dan repositori pendidikan.
+            "${esc(ed.tema)}" — Pusat maklumat rasmi pendaftaran peserta, siaran langsung YouTube Live 6 venue, papan pemuka pembentangan, berita publisiti dan repositori pendidikan.
           </p>
 
           <div class="flex flex-wrap gap-3 pt-1">
@@ -1074,7 +1396,7 @@ function renderUtama() {
                 <div class="text-[10px] text-slate-400 uppercase">Venue Live</div>
               </div>
               <div class="bg-white/5 rounded-lg p-2">
-                <div class="font-mono-code text-lg font-bold text-white">${state.peserta.length}</div>
+                <div class="font-mono-code text-lg font-bold text-white">${totalActive}</div>
                 <div class="text-[10px] text-slate-400 uppercase">Penyertaan</div>
               </div>
               <div class="bg-white/5 rounded-lg p-2">
@@ -1087,6 +1409,380 @@ function renderUtama() {
       </div>
     </section>
 
+    <!-- 2. KIRAAN DETIK (COUNTDOWN) & GARIS MASA 4 FASA PROGRAM (BOLEH DIKEMASKINI SUPER ADMIN) -->
+    <section class="academic-card overflow-hidden border border-[#E5E2DA]">
+      <div class="grid lg:grid-cols-12">
+        <!-- Panel Kiri: Countdown Masa Nyata -->
+        <div class="lg:col-span-5 kalumpang-pattern-dark text-white p-5 sm:p-6 flex flex-col justify-between gap-4 border-b lg:border-b-0 lg:border-r border-amber-400/25">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Kiraan Detik Rasmi · Edisi ${esc(ed.tahun)}</span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-[10px] font-bold">
+                ${ed.status_pendaftaran === 'BUKA' ? 'Pendaftaran Dibuka' : 'Status Aktif'}
+              </span>
+            </div>
+            <h3 class="font-heading font-extrabold text-base sm:text-lg leading-snug">${esc(cdTarget.title)}</h3>
+            <div id="home-cd-status" class="text-[11px] font-mono-code text-amber-200/90">
+              ${cdInit.reached ? '● TARIKH SASARAN SEDANG BERLANGSUNG / DICAPAI' : `● SASARAN: ${esc(cdTarget.dateLabel)}`}
+            </div>
+          </div>
+
+          <div class="grid grid-cols-4 gap-2 text-center">
+            <div class="rounded-xl bg-white/10 border border-amber-400/35 py-3 px-2">
+              <div id="home-cd-days" class="font-mono-code text-2xl sm:text-3xl font-extrabold text-amber-300 leading-none">${cdInit.days}</div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-300 mt-1 font-bold">Hari</div>
+            </div>
+            <div class="rounded-xl bg-white/10 border border-white/15 py-3 px-2">
+              <div id="home-cd-hours" class="font-mono-code text-2xl sm:text-3xl font-extrabold text-white leading-none">${pad2(cdInit.hours)}</div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-300 mt-1 font-bold">Jam</div>
+            </div>
+            <div class="rounded-xl bg-white/10 border border-white/15 py-3 px-2">
+              <div id="home-cd-mins" class="font-mono-code text-2xl sm:text-3xl font-extrabold text-white leading-none">${pad2(cdInit.mins)}</div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-300 mt-1 font-bold">Minit</div>
+            </div>
+            <div class="rounded-xl bg-white/10 border border-white/15 py-3 px-2">
+              <div id="home-cd-secs" class="font-mono-code text-2xl sm:text-3xl font-extrabold text-emerald-300 leading-none">${pad2(cdInit.secs)}</div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-300 mt-1 font-bold">Saat</div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 pt-1 border-t border-white/10">
+            <span>📍 ${esc(ed.lokasi_utama)}</span>
+            <button type="button" onclick="navigate('daftar')" class="text-amber-300 hover:underline font-extrabold">Daftar Sekarang →</button>
+          </div>
+        </div>
+
+        <!-- Panel Kanan: Garis Masa 4 Fasa Program -->
+        <div class="lg:col-span-7 p-5 sm:p-6 bg-white space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-[10px] font-bold uppercase tracking-widest text-[#A16207]">Garis Masa &amp; Kemajuan Fasa Program</span>
+              <h3 class="font-heading font-extrabold text-base text-[#111318]">Takwim Pelaksanaan ${esc(ed.nama_program)} (${esc(ed.tahun)})</h3>
+            </div>
+            <span class="text-[11px] font-mono-code px-2.5 py-1 rounded-full bg-amber-100 text-amber-950 font-extrabold border border-amber-300">
+              Fasa ${currentPhaseIdx + 1} / ${timeline.length}
+            </span>
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-3">
+            ${timeline.map((step, idx) => {
+              const isDone = idx < currentPhaseIdx;
+              const isCurrent = idx === currentPhaseIdx;
+              return `
+                <div class="p-3.5 rounded-xl border-2 transition ${isCurrent ? 'border-[#111318] bg-amber-50/75 shadow-sm' : isDone ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-[#F8F7F4]'}">
+                  <div class="flex items-center justify-between gap-2 mb-1">
+                    <span class="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded-full ${isCurrent ? 'bg-[#111318] text-amber-300' : isDone ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}">
+                      ${isCurrent ? '● FASA SEMASA' : isDone ? '✔ SELESAI' : `FASA ${idx + 1}`}
+                    </span>
+                    <span class="font-mono-code text-[10px] font-bold text-[#A16207]">${esc(step.tarikh)}</span>
+                  </div>
+                  <div class="font-heading font-bold text-xs text-[#111318]">${esc(step.label)}</div>
+                  <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">${esc(step.ringkas || '')}</p>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. KAD STATISTIK BILANGAN PESERTA BERDAFTAR (KESELURUHAN & MENGIKUT KATEGORI) -->
+    <section class="space-y-4">
+      <div class="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-[#A16207]">Statistik Penyertaan Langsung · Satu Malaysia</span>
+          <h3 class="font-heading text-xl sm:text-2xl font-extrabold text-[#111318]">Bilangan Peserta Berdaftar (Keseluruhan &amp; Mengikut Kategori)</h3>
+        </div>
+        <button type="button" onclick="navigate('daftar')" class="px-4 py-2 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold transition">
+          + Sertai Sekarang
+        </button>
+      </div>
+
+      <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Kad Keseluruhan -->
+        <button type="button" onclick="selectHomeCategoryCard('ALL')" class="text-left rounded-2xl kalumpang-pattern-dark text-white p-5 border-2 border-amber-400/75 shadow-lg hover:scale-[1.01] transition flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-[#111318] text-[10px] font-extrabold uppercase">Keseluruhan</span>
+            <span class="text-amber-300 text-lg">🏆</span>
+          </div>
+          <div>
+            <div class="font-mono-code text-4xl font-extrabold text-amber-300 leading-none">${totalActive}</div>
+            <div class="font-heading font-bold text-sm text-white mt-1.5">Jumlah Penyertaan Aktif</div>
+          </div>
+          <div class="pt-2.5 border-t border-white/15 flex items-center justify-between text-[11px] text-slate-300">
+            <span>🏫 ${uniqueOrgs} Organisasi</span>
+            <span>📍 ${daerahSorted.length} Daerah · ${negeriSorted.length} Negeri</span>
+          </div>
+        </button>
+
+        <!-- Kad Dinamik Mengikut Setiap Kategori -->
+        ${state.kategori.map(k => {
+          const cnt = activePeserta.filter(p => p.kategori_id === k.kategori_id).length;
+          const pct = totalActive ? Math.round((cnt / totalActive) * 100) : 0;
+          const modeInfo = getKategoriModeBadge(k);
+          const isConfirmed = isKategoriFinalisConfirmed(k.kategori_id);
+          return `
+            <button type="button" onclick="selectHomeCategoryCard('${k.kategori_id}')" class="academic-card academic-card-hover text-left p-5 flex flex-col justify-between gap-3 border-2 ${ui.homePesertaKat === k.kategori_id ? 'border-[#111318] bg-amber-50/40' : 'border-[#E5E2DA]'}">
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2 py-0.5 rounded bg-[#111318] text-amber-300 font-mono-code text-[10px] font-extrabold">${esc(k.kod)}</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isConfirmed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-50 text-amber-900 border border-amber-200'}">
+                  ${isConfirmed ? `★ Top-${k.kuota_finalis_top_k} Disahkan` : `Kuota Top-${k.kuota_finalis_top_k}`}
+                </span>
+              </div>
+              <div>
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="font-mono-code text-3xl font-extrabold text-[#111318] leading-none">${cnt}</span>
+                  <span class="font-mono-code text-xs font-bold text-[#A16207]">${pct}%</span>
+                </div>
+                <div class="font-heading font-bold text-sm text-[#111318] mt-1 line-clamp-1">${esc(k.nama)}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${esc(modeInfo.label)}</div>
+              </div>
+              <div class="space-y-1">
+                <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div class="h-full rounded-full bg-amber-400 transition-all" style="width:${pct}%"></div>
+                </div>
+                <div class="text-[10px] font-bold text-[#A16207] flex items-center justify-between">
+                  <span>Lihat senarai kategori</span>
+                  <span>→</span>
+                </div>
+              </div>
+            </button>`;
+        }).join('')}
+      </div>
+    </section>
+
+    <!-- 4. MARQUEE BERGERAK PENYERTAAN YANG TELAH MENDAFTAR (TAJUK, NAMA & ORGANISASI) -->
+    <section class="academic-card overflow-hidden border-2 border-[#111318]/90">
+      <div class="perak-tristripe"></div>
+      <div class="kalumpang-pattern-dark text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Sorotan Langsung Penyertaan Masuk · ${totalActive} Tajuk Berdaftar</div>
+            <h3 class="font-heading font-extrabold text-sm sm:text-base">Marquee Tajuk &amp; Pembentang ${esc(ed.nama_program)} (${esc(ed.tahun)})</h3>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="hidden md:inline text-[11px] text-slate-300">Lalu kursor untuk jeda · Klik kad untuk baca sinopsis</span>
+          <button id="btn-toggle-marquee" type="button" onclick="toggleHomeMarquee()" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-amber-400 hover:text-[#111318] border border-white/20 text-xs font-extrabold transition">
+            ${ui.homeMarqueePaused ? '▶ Sambung Gerak' : '⏸ Jeda Marquee'}
+          </button>
+        </div>
+      </div>
+
+      <div class="p-4 sm:p-5 bg-[#F8F7F4]">
+        ${activePeserta.length ? `
+          <div class="marquee-mask py-1">
+            <div id="home-marquee-track" class="marquee-cards-track ${ui.homeMarqueePaused ? 'marquee-paused' : ''}">
+              ${[...activePeserta, ...activePeserta].map(p => marqueeCardHtml(p)).join('')}
+            </div>
+          </div>
+        ` : `
+          <div class="p-8 text-center text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">
+            Belum ada penyertaan didaftarkan bagi edisi ini. Daftar penyertaan pertama anda dan tajuk anda akan terus bergerak di sini!
+          </div>
+        `}
+      </div>
+    </section>
+
+    <!-- 5. PAPAN RASMI SENARAI FINALIS (DISELARASKAN PENGESAHAN KETUA JURI IKUT KATEGORI) -->
+    <section class="space-y-4">
+      <div class="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-[#A16207]">Keputusan Rasmi Pusingan Awal · Pengesahan Ketua Juri</span>
+          <h3 class="font-heading text-xl sm:text-2xl font-extrabold text-[#111318]">★ Papan Rasmi Senarai Finalis Layak ke Pusingan Akhir</h3>
+        </div>
+        <button type="button" onclick="ui.daftarTab='finalis'; navigate('daftar');" class="text-xs font-bold text-[#111318] hover:text-[#A16207] flex items-center gap-1">
+          <span>Daftar Kehadiran Finalis</span>
+          <i data-lucide="chevron-right" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      ${activeKatsWithEntries.length ? `
+        <div class="grid lg:grid-cols-2 gap-5">
+          ${activeKatsWithEntries.map(k => {
+            const confirmed = isKategoriFinalisConfirmed(k.kategori_id);
+            const rec = state.pengesahanFinalisAwal?.[k.kategori_id];
+            const finalisList = confirmed ? activePeserta.filter(p => p.kategori_id === k.kategori_id && isPesertaFinalist(p)) : [];
+            const vAkhir = getVenue(k.venue_akhir_id || 'V6');
+            return `
+              <div class="academic-card overflow-hidden border-2 ${confirmed ? 'border-emerald-400/80' : 'border-amber-300'}">
+                <div class="px-5 py-3.5 ${confirmed ? 'bg-[#111318] text-white' : 'bg-amber-50 border-b border-amber-200 text-[#111318]'} flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="text-[10px] font-bold uppercase tracking-wider ${confirmed ? 'text-amber-300' : 'text-[#A16207]'}">
+                      ${confirmed ? `✔ Disahkan Ketua Juri · Rujukan ${esc(rec?.no_rujukan || '')}` : '⏳ Menunggu Pengesahan Rasmi Ketua Juri'}
+                    </div>
+                    <h4 class="font-heading font-extrabold text-sm sm:text-base">${esc(k.nama)} (Top-${k.kuota_finalis_top_k})</h4>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold ${confirmed ? 'bg-emerald-500 text-white' : 'bg-amber-200 text-amber-950'}">
+                    ${confirmed ? `${finalisList.length} Finalis Rasmi` : 'Belum Diumumkan'}
+                  </span>
+                </div>
+                <div class="p-4">
+                  ${confirmed && finalisList.length ? `
+                    <div class="divide-y divide-slate-100">
+                      ${finalisList.map((p, idx) => `
+                        <div onclick="openPublicPesertaModal('${p.peserta_id}')" class="py-3 first:pt-0 last:pb-0 flex items-start gap-3 cursor-pointer hover:bg-amber-50/40 rounded-lg px-2 transition">
+                          <span class="w-7 h-7 rounded-full bg-amber-400 text-[#111318] font-mono-code font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+                          ${getAvatarHtml(p, 'w-10 h-10')}
+                          <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                              <span class="font-mono-code text-[10px] font-bold text-[#A16207]">${esc(p.peserta_id)}</span>
+                              <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">${esc(vAkhir?.lokasi || 'Dewan Besar')}</span>
+                            </div>
+                            <div class="font-heading font-bold text-xs sm:text-sm text-[#111318] leading-snug line-clamp-1">${esc(p.tajuk)}</div>
+                            <div class="text-[11px] text-slate-600 truncate">${esc(p.nama_ketua)} · <span class="text-[#A16207] font-semibold">${esc(p.organisasi)}</span></div>
+                          </div>
+                        </div>
+                      `).join('')}
+                    </div>
+                  ` : `
+                    <div class="p-5 text-center space-y-1.5 bg-amber-50/50 rounded-xl border border-dashed border-amber-300">
+                      <div class="text-xl">⏳</div>
+                      <div class="font-heading font-extrabold text-xs text-[#111318]">Masih Belum Mendapat Keputusan Finalis</div>
+                      <p class="text-[11px] text-slate-600">Senarai rasmi Top-${k.kuota_finalis_top_k} bagi kategori <strong>${esc(k.nama)}</strong> hanya akan dipaparkan di sini selepas disahkan oleh Ketua Juri.</p>
+                    </div>
+                  `}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      ` : `
+        <div class="academic-card p-6 text-center text-xs text-slate-500">Belum ada senarai finalis yang diumumkan bagi edisi ini.</div>
+      `}
+    </section>
+
+    <!-- 6. DIREKTORI PENUH PESERTA BERDAFTAR + TABURAN NEGERI & DAERAH (SATU MALAYSIA) -->
+    <section id="home-peserta-section" class="grid lg:grid-cols-12 gap-6 items-start">
+      <!-- Kiri (8 kolum): Senarai Peserta Berdaftar + Carian & Penapis -->
+      <div class="lg:col-span-8 academic-card overflow-hidden">
+        <div class="perak-tristripe"></div>
+        <div class="px-5 py-4 bg-[#111318] text-white flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Direktori Penyertaan Rasmi · Privasi Terjaga</div>
+            <h3 class="font-heading font-extrabold text-base">Senarai Peserta Yang Telah Mendaftar (${totalActive})</h3>
+          </div>
+          <span id="home-peserta-filtered-count" class="px-3 py-1 rounded-full bg-amber-400 text-[#111318] font-mono-code font-extrabold text-xs">
+            ${getFilteredHomePeserta().length} Dipaparkan
+          </span>
+        </div>
+
+        <div class="p-4 bg-[#F8F7F4] border-b border-[#E5E2DA] space-y-3">
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="ui.homePesertaKat='ALL'; renderCurrentPage();" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${ui.homePesertaKat === 'ALL' ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">
+              Semua (${totalActive})
+            </button>
+            ${state.kategori.map(k => {
+              const cnt = activePeserta.filter(p => p.kategori_id === k.kategori_id).length;
+              return `
+                <button type="button" onclick="ui.homePesertaKat='${k.kategori_id}'; renderCurrentPage();" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${ui.homePesertaKat === k.kategori_id ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">
+                  ${esc(k.nama)} (${cnt})
+                </button>`;
+            }).join('')}
+          </div>
+          <input id="home-peserta-search" type="search" value="${esc(ui.homePesertaQuery)}" oninput="ui.homePesertaQuery=this.value; updateHomePesertaListDom();"
+            placeholder="Cari tajuk kajian/inovasi, nama pembentang, sekolah, daerah atau negeri..."
+            class="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-[#111318]" />
+        </div>
+
+        <div id="home-peserta-list" class="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+          ${renderHomePesertaListHtml()}
+        </div>
+      </div>
+
+      <!-- Kanan (4 kolum): Taburan Penyertaan Satu Malaysia (Negeri & Daerah/PPD) -->
+      <div class="lg:col-span-4 space-y-4">
+        <div class="academic-card overflow-hidden">
+          <div class="px-5 py-3.5 bg-[#111318] text-white flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Peta Penyertaan Satu Malaysia</div>
+              <h3 class="font-heading font-bold text-sm">Taburan Negeri &amp; Daerah / PPD</h3>
+            </div>
+            <span class="font-mono-code text-xs text-amber-300 font-bold">${negeriSorted.length} Negeri</span>
+          </div>
+
+          <div class="p-4 space-y-4 text-xs">
+            <!-- Mengikut Negeri -->
+            <div class="space-y-2">
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#A16207]">Mengikut Negeri</div>
+              ${negeriSorted.length ? negeriSorted.map(([neg, cnt]) => {
+                const pct = totalActive ? Math.round((cnt / totalActive) * 100) : 0;
+                return `
+                  <div class="space-y-1">
+                    <div class="flex items-center justify-between font-bold text-[#111318]">
+                      <span>${esc(neg)}</span>
+                      <span class="font-mono-code text-[#A16207]">${cnt} (${pct}%)</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                      <div class="h-full rounded-full bg-[#111318]" style="width:${pct}%"></div>
+                    </div>
+                  </div>`;
+              }).join('') : `<div class="text-slate-500">Tiada data negeri lagi.</div>`}
+            </div>
+
+            <!-- Mengikut Daerah / PPD -->
+            <div class="pt-3 border-t border-slate-200 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#A16207]">Mengikut Daerah / PPD</span>
+                <span class="text-[10px] font-mono-code text-slate-500">${daerahSorted.length} Daerah</span>
+              </div>
+              ${daerahSorted.length ? daerahSorted.slice(0, 8).map(([dae, cnt]) => {
+                const pct = totalActive ? Math.round((cnt / totalActive) * 100) : 0;
+                return `
+                  <div class="space-y-1">
+                    <div class="flex items-center justify-between text-[11px]">
+                      <span class="font-semibold text-slate-800 truncate pr-2">${esc(dae)}</span>
+                      <span class="font-mono-code font-bold text-[#111318] shrink-0">${cnt}</span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                      <div class="h-full rounded-full bg-amber-400" style="width:${Math.max(8, pct)}%"></div>
+                    </div>
+                  </div>`;
+              }).join('') : `<div class="text-slate-500">Tiada data daerah lagi.</div>`}
+            </div>
+
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+              🇲🇾 Terbuka kepada seluruh Malaysia — data negeri &amp; daerah dikemaskini automatik sebaik peserta mendaftar melalui direktori KPM.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. SUDUT MUAT TURUN DOKUMEN RASMI (KERTAS KONSEP, TEMPLAT & BUKU PROGRAM) -->
+    <section class="space-y-4">
+      <div class="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-[#A16207]">Rujukan &amp; Templat Rasmi Peserta</span>
+          <h3 class="font-heading text-xl sm:text-2xl font-extrabold text-[#111318]">Sudut Muat Turun Dokumen Rasmi</h3>
+        </div>
+        <span class="text-xs text-slate-500">${(state.dokumenRasmi || []).length} Dokumen Tersedia</span>
+      </div>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        ${(state.dokumenRasmi || []).map(doc => `
+          <div class="academic-card academic-card-hover p-4 flex flex-col justify-between gap-3">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-extrabold">${esc(doc.kategori)}</span>
+                <span class="font-mono-code text-[10px] text-slate-500 font-bold">${esc(doc.format)}</span>
+              </div>
+              <h4 class="font-heading font-bold text-sm text-[#111318] leading-snug">${esc(doc.tajuk)}</h4>
+              <p class="text-[11px] text-slate-600 leading-relaxed line-clamp-3">${esc(doc.penerangan)}</p>
+            </div>
+            <div class="space-y-2 pt-2 border-t border-slate-100">
+              <div class="flex items-center justify-between text-[10px] text-slate-500 font-mono-code">
+                <span>${esc(doc.kemaskini)}</span>
+                <span>⬇ ${Number(doc.muat_turun || 0)} muat turun</span>
+              </div>
+              <button type="button" onclick="openOfficialDocPreview('${esc(doc.doc_id)}')" class="w-full py-2 px-3 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold transition flex items-center justify-center gap-1.5">
+                <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+                <span>Muat Turun / Pratonton</span>
+              </button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </section>
+
     <!-- PEMISAH ORNAMEN BUNGA KALUMPANG -->
     <div class="kalumpang-divider">
       ${KALUMPANG_SVG(24, '#A16207')}
@@ -1094,7 +1790,7 @@ function renderUtama() {
       ${KALUMPANG_SVG(24, '#A16207')}
     </div>
 
-    <!-- GRID AKSES PANTAS PORTAL AWAM -->
+    <!-- 8. GRID AKSES PANTAS PORTAL AWAM -->
     <section class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
       ${[
         { id: 'daftar', title: 'Borang Pendaftaran Peserta', desc: 'Daftar penyertaan mengikut kategori dinamik, muat naik bahan ke Drive & jana QR.', icon: 'file-plus-2', badge: 'Dibuka' },
@@ -6931,7 +7627,10 @@ function updateLedClockNow() {
 }
 
 function startLedClock() {
-  setInterval(updateLedClockNow, 1000);
+  setInterval(() => {
+    updateLedClockNow();
+    updateHomeCountdownClock();
+  }, 1000);
 }
 
 // ==========================================================================
@@ -9133,6 +9832,102 @@ function renderAdminEdisiAndAuditTab() {
       </div>
     </section>
 
+    <!-- 1B. TETAPAN TARIKH COUNTDOWN, GARIS MASA FASA & DOKUMEN RASMI (LAMAN UTAMA) -->
+    <section class="grid lg:grid-cols-12 gap-6">
+      <!-- Kiri: Kemaskini Tarikh Countdown & Garis Masa 4 Fasa -->
+      <form onsubmit="saveHomeScheduleSettings(event)" class="lg:col-span-7 academic-card overflow-hidden">
+        <div class="perak-tristripe"></div>
+        <div class="px-5 py-4 bg-[#111318] text-white flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Laman Utama · Kawalan Tarikh &amp; Fasa</div>
+            <h3 class="font-heading font-extrabold text-base">Tetapan Countdown &amp; Garis Masa Program</h3>
+            <p class="text-[11px] text-slate-300">Tarikh &amp; fasa yang dikemaskini di sini terus dipaparkan secara langsung pada Kiraan Detik &amp; Takwim Laman Utama.</p>
+          </div>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-xs whitespace-nowrap shadow-sm">
+            Simpan Tarikh &amp; Fasa
+          </button>
+        </div>
+
+        <div class="p-5 space-y-4 text-xs">
+          <div class="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Sasaran Kiraan Detik (Countdown) *</label>
+              <select id="adm-cd-sasaran" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold">
+                <option value="TUTUP_DAFTAR" ${ed.countdown_sasaran === 'TUTUP_DAFTAR' ? 'selected' : ''}>Tarikh Tutup Pendaftaran Peserta</option>
+                <option value="HARI_KOLOKIUM" ${(!ed.countdown_sasaran || ed.countdown_sasaran === 'HARI_KOLOKIUM') ? 'selected' : ''}>Hari Pembukaan Kolokium</option>
+                <option value="HARI_AKHIR" ${ed.countdown_sasaran === 'HARI_AKHIR' ? 'selected' : ''}>Hari Pusingan Akhir &amp; Penutupan</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Fasa Semasa Program (Aktif di Takwim) *</label>
+              <select id="adm-fasa-semasa" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold">
+                ${(ed.garis_masa || INITIAL_STATE.edisiAktif.garis_masa).map((g, i) => `
+                  <option value="${esc(g.id)}" ${ed.fasa_semasa === g.id ? 'selected' : ''}>Fasa ${i + 1}: ${esc(g.label)}</option>
+                `).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div class="grid sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Tarikh &amp; Masa Tutup Daftar</label>
+              <input id="adm-iso-tutup" type="datetime-local" value="${esc((ed.tarikh_tutup_iso || '2027-07-31T23:59').slice(0, 16))}" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-mono-code text-[11px] bg-white" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Tarikh &amp; Masa Mula Kolokium</label>
+              <input id="adm-iso-mula" type="datetime-local" value="${esc((ed.tarikh_mula_iso || '2027-08-12T08:30').slice(0, 16))}" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-mono-code text-[11px] bg-white" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Tarikh &amp; Masa Hari Akhir</label>
+              <input id="adm-iso-akhir" type="datetime-local" value="${esc((ed.tarikh_hari_akhir_iso || '2027-08-13T08:30').slice(0, 16))}" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 font-mono-code text-[11px] bg-white" />
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-2 border-t border-slate-100">
+            <div class="font-extrabold text-[#111318]">Sunting Label &amp; Tarikh 4 Fasa Garis Masa:</div>
+            <div class="space-y-2">
+              ${(ed.garis_masa || INITIAL_STATE.edisiAktif.garis_masa).map((g, idx) => `
+                <div class="grid sm:grid-cols-12 gap-2 p-2.5 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] items-center">
+                  <div class="sm:col-span-1 font-mono-code font-extrabold text-center text-[#A16207]">#${idx + 1}</div>
+                  <input id="adm-gm-label-${idx}" type="text" value="${esc(g.label)}" placeholder="Nama Fasa" class="sm:col-span-6 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold" />
+                  <input id="adm-gm-tarikh-${idx}" type="text" value="${esc(g.tarikh)}" placeholder="Tarikh paparan" class="sm:col-span-5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono-code text-[11px]" />
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      </form>
+
+      <!-- Kanan: Pengurusan Sudut Muat Turun Dokumen Rasmi -->
+      <div class="lg:col-span-5 academic-card overflow-hidden flex flex-col">
+        <div class="perak-tristripe"></div>
+        <div class="px-5 py-4 bg-[#111318] text-white flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Dokumen_Rasmi · Laman Utama</div>
+            <h3 class="font-heading font-extrabold text-base">Sudut Dokumen Rasmi (${(state.dokumenRasmi || []).length})</h3>
+          </div>
+          <button type="button" onclick="openDokumenRasmiModal()" class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-xs">
+            + Tambah Dokumen
+          </button>
+        </div>
+        <div class="p-4 space-y-2.5 flex-1 max-h-[430px] overflow-y-auto">
+          ${(state.dokumenRasmi || []).length ? state.dokumenRasmi.map(doc => `
+            <div class="p-3 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-1.5 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 font-mono-code text-[10px] font-extrabold">${esc(doc.kategori)} · ${esc(doc.format)}</span>
+                <div class="flex items-center gap-1">
+                  <button type="button" onclick="openDokumenRasmiModal('${esc(doc.doc_id)}')" class="px-2 py-0.5 rounded bg-[#111318] text-amber-300 text-[10px] font-bold">✎ Edit</button>
+                  <button type="button" onclick="confirmDeleteDokumenRasmi('${esc(doc.doc_id)}')" class="px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold">Padam</button>
+                </div>
+              </div>
+              <div class="font-heading font-bold text-[#111318]">${esc(doc.tajuk)}</div>
+              <div class="text-[11px] text-slate-600 line-clamp-2">${esc(doc.penerangan)}</div>
+            </div>
+          `).join('') : `<div class="p-6 text-center text-xs text-slate-500">Belum ada dokumen rasmi ditambah.</div>`}
+        </div>
+      </div>
+    </section>
+
     <!-- 2. PENGURUSAN DIREKTORI PEGAWAI BERTANGGUNGJAWAB (CHATBOT & HUBUNGI KAMI) -->
     <section class="academic-card overflow-hidden">
       <div class="perak-tristripe"></div>
@@ -10202,6 +10997,10 @@ function executeGenerateNewYear(e) {
   }
 
   // 3. Kemaskini Identiti Edisi Baharu
+  const shiftedTimeline = (state.edisiAktif.garis_masa || INITIAL_STATE.edisiAktif.garis_masa).map(g => ({
+    ...g,
+    tarikh: shiftYearText(g.tarikh, oldEd.tahun, newYear)
+  }));
   state.edisiAktif = {
     ...state.edisiAktif,
     edisi_id: newEdisiId,
@@ -10215,6 +11014,12 @@ function executeGenerateNewYear(e) {
     tarikh: newTarikh,
     tarikh_hari_akhir: newHariAkhir,
     tarikh_tutup_daftar: newTutup,
+    tarikh_tutup_iso: shiftYearText(oldEd.tarikh_tutup_iso || `${oldEd.tahun}-07-31T23:59`, oldEd.tahun, newYear),
+    tarikh_mula_iso: shiftYearText(oldEd.tarikh_mula_iso || `${oldEd.tahun}-08-12T08:30`, oldEd.tahun, newYear),
+    tarikh_hari_akhir_iso: shiftYearText(oldEd.tarikh_hari_akhir_iso || `${oldEd.tahun}-08-13T08:30`, oldEd.tahun, newYear),
+    countdown_sasaran: 'TUTUP_DAFTAR',
+    fasa_semasa: 'PENDAFTARAN',
+    garis_masa: shiftedTimeline,
     status_pendaftaran: 'BUKA'
   };
 
@@ -10335,6 +11140,148 @@ function executeRestoreArchivedEdition(arkibId) {
   renderChrome();
   renderCurrentPage();
   showToast(`Sistem berjaya dipulihkan ke Arkib Edisi ${ar.edisi_id} (${ar.tahun})!`);
+}
+
+// --- PENGURUSAN TARIKH COUNTDOWN, GARIS MASA & DOKUMEN RASMI (SUPER ADMIN) ---
+function saveHomeScheduleSettings(e) {
+  e.preventDefault();
+  if (!hasRole('SUPER_ADMIN')) return;
+  const ed = state.edisiAktif;
+  ed.countdown_sasaran = document.getElementById('adm-cd-sasaran')?.value || 'HARI_KOLOKIUM';
+  ed.fasa_semasa = document.getElementById('adm-fasa-semasa')?.value || 'PUSINGAN_AWAL';
+  const isoTutup = document.getElementById('adm-iso-tutup')?.value;
+  const isoMula = document.getElementById('adm-iso-mula')?.value;
+  const isoAkhir = document.getElementById('adm-iso-akhir')?.value;
+  if (isoTutup) ed.tarikh_tutup_iso = isoTutup;
+  if (isoMula) ed.tarikh_mula_iso = isoMula;
+  if (isoAkhir) ed.tarikh_hari_akhir_iso = isoAkhir;
+
+  if (!Array.isArray(ed.garis_masa) || !ed.garis_masa.length) {
+    ed.garis_masa = deepClone(INITIAL_STATE.edisiAktif.garis_masa);
+  }
+  ed.garis_masa.forEach((g, idx) => {
+    const lbl = document.getElementById(`adm-gm-label-${idx}`)?.value?.trim();
+    const trk = document.getElementById(`adm-gm-tarikh-${idx}`)?.value?.trim();
+    if (lbl) g.label = lbl;
+    if (trk) g.tarikh = trk;
+  });
+
+  recordAudit('SUPER_ADMIN', 'KEMASKINI_TAKWIM', `Mengemaskini sasaran countdown (${ed.countdown_sasaran}), tarikh & fasa semasa (${ed.fasa_semasa}) Laman Utama.`);
+  renderCurrentPage();
+  showToast('✔ Tetapan Countdown & Garis Masa Fasa Laman Utama berjaya dikemaskini!');
+}
+
+function nextDokumenId() {
+  const maxNum = (state.dokumenRasmi || []).reduce((m, d) => {
+    const match = String(d.doc_id || '').match(/(\d+)$/);
+    return Math.max(m, match ? Number(match[1]) : 0);
+  }, 0);
+  return `DOC-${String(maxNum + 1).padStart(2, '0')}`;
+}
+
+function openDokumenRasmiModal(docId = null) {
+  if (!hasRole('SUPER_ADMIN')) return;
+  const doc = docId ? (state.dokumenRasmi || []).find(d => d.doc_id === docId) : null;
+  const isEdit = Boolean(doc);
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="kalumpang-pattern-dark text-white p-5 flex items-center justify-between">
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Sudut Muat Turun Dokumen Rasmi · Laman Utama</div>
+        <h3 class="font-heading font-extrabold text-base">${isEdit ? `Edit Dokumen (${esc(doc.doc_id)})` : 'Tambah Dokumen Rasmi Baharu'}</h3>
+      </div>
+      <button type="button" onclick="closeModal()" class="p-1 text-slate-300">✕</button>
+    </div>
+    <form onsubmit="saveDokumenRasmiModal(event, '${isEdit ? esc(doc.doc_id) : ''}')" class="p-5 space-y-3.5 text-xs">
+      <div class="grid sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Kategori Dokumen *</label>
+          <select id="md-kat" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold">
+            ${['GARIS PANDUAN', 'TEMPLAT', 'PROGRAM', 'SURAT RASMI', 'BORANG'].map(k => `<option value="${k}" ${doc?.kategori === k ? 'selected' : ''}>${k}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Format &amp; Saiz *</label>
+          <input id="md-format" required type="text" value="${esc(doc?.format || 'PDF · 1.5 MB')}" placeholder="Cth: PDF · 2.4 MB" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono-code" />
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Label Versi *</label>
+          <input id="md-kemaskini" required type="text" value="${esc(doc?.kemaskini || `Edisi ${state.edisiAktif.tahun}`)}" placeholder="Cth: Edisi V2.1" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+        </div>
+      </div>
+      <div>
+        <label class="block font-bold text-slate-700 mb-1">Tajuk Dokumen *</label>
+        <input id="md-tajuk" required type="text" value="${esc(doc?.tajuk || '')}" placeholder="Cth: Kertas Konsep Rasmi Kolokium" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold" />
+      </div>
+      <div>
+        <label class="block font-bold text-slate-700 mb-1">Penerangan Ringkas *</label>
+        <textarea id="md-desc" required rows="2" placeholder="Huraian ringkas kandungan dokumen..." class="w-full px-3 py-2 rounded-xl border border-slate-300">${esc(doc?.penerangan || '')}</textarea>
+      </div>
+      <div>
+        <label class="block font-bold text-slate-700 mb-1">Pautan Fail (Google Drive / URL)</label>
+        <input id="md-url" type="text" value="${esc(doc?.url || '')}" placeholder="https://drive.google.com/file/d/..." class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono-code" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 font-bold">Batal</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold">${isEdit ? 'Simpan Dokumen' : '+ Tambah ke Laman Utama'}</button>
+      </div>
+    </form>
+  `);
+}
+
+function saveDokumenRasmiModal(e, docId) {
+  e.preventDefault();
+  if (!hasRole('SUPER_ADMIN')) return;
+  if (!Array.isArray(state.dokumenRasmi)) state.dokumenRasmi = [];
+  const kategori = document.getElementById('md-kat').value;
+  const format = document.getElementById('md-format').value.trim();
+  const kemaskini = document.getElementById('md-kemaskini').value.trim();
+  const tajuk = document.getElementById('md-tajuk').value.trim();
+  const penerangan = document.getElementById('md-desc').value.trim();
+  const url = document.getElementById('md-url').value.trim() || '#dokumen-rasmi';
+
+  if (docId) {
+    const doc = state.dokumenRasmi.find(d => d.doc_id === docId);
+    if (!doc) return;
+    Object.assign(doc, { kategori, format, kemaskini, tajuk, penerangan, url });
+    recordAudit('SUPER_ADMIN', 'EDIT_DOKUMEN', `Mengemaskini dokumen rasmi ${doc.doc_id}: ${tajuk}.`);
+    showToast(`Dokumen "${tajuk}" berjaya dikemaskini di Laman Utama!`);
+  } else {
+    const newId = nextDokumenId();
+    state.dokumenRasmi.push({ doc_id: newId, kategori, format, kemaskini, tajuk, penerangan, url, muat_turun: 0 });
+    recordAudit('SUPER_ADMIN', 'TAMBAH_DOKUMEN', `Menambah dokumen rasmi ${newId}: ${tajuk}.`);
+    showToast(`Dokumen baharu "${tajuk}" ditambah ke Sudut Muat Turun Laman Utama!`);
+  }
+  closeModal();
+  renderCurrentPage();
+}
+
+function confirmDeleteDokumenRasmi(docId) {
+  if (!hasRole('SUPER_ADMIN')) return;
+  const doc = (state.dokumenRasmi || []).find(d => d.doc_id === docId);
+  if (!doc) return;
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="p-6 space-y-4">
+      <h3 class="font-heading font-extrabold text-lg text-[#111318]">Padam Dokumen Rasmi?</h3>
+      <p class="text-xs text-slate-600">Dokumen <strong>${esc(doc.tajuk)}</strong> akan dikeluarkan daripada Sudut Muat Turun Laman Utama.</p>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold">Batal</button>
+        <button type="button" onclick="deleteDokumenRasmiNow('${esc(doc.doc_id)}')" class="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold">Ya, Padam</button>
+      </div>
+    </div>
+  `);
+}
+
+function deleteDokumenRasmiNow(docId) {
+  if (!hasRole('SUPER_ADMIN')) return;
+  const idx = (state.dokumenRasmi || []).findIndex(d => d.doc_id === docId);
+  if (idx < 0) return;
+  const removed = state.dokumenRasmi.splice(idx, 1)[0];
+  recordAudit('SUPER_ADMIN', 'PADAM_DOKUMEN', `Memadam dokumen rasmi ${removed.doc_id}: ${removed.tajuk}.`);
+  closeModal();
+  renderCurrentPage();
+  showToast(`Dokumen "${removed.tajuk}" telah dipadam.`, 'warn');
 }
 
 function normalizeMalaysiaWa(raw) {
