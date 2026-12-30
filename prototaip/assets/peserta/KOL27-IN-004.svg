@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384" role="img" aria-label="Potret Pn. Norazura binti Mahmud">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%">
+      <stop offset="0%" stop-color="#8A857F"/>
+      <stop offset="100%" stop-color="#585450"/>
+    </radialGradient>
+    <linearGradient id="hijab" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7B2239"/>
+      <stop offset="55%" stop-color="#5E172B"/>
+      <stop offset="100%" stop-color="#3F0E1C"/>
+    </linearGradient>
+    <linearGradient id="hijabFold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#94304B" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#350B17" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="skin" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E7B996"/>
+      <stop offset="100%" stop-color="#D49E79"/>
+    </linearGradient>
+    <linearGradient id="blazer" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#272A32"/>
+      <stop offset="100%" stop-color="#111318"/>
+    </linearGradient>
+  </defs>
+  <rect width="384" height="384" fill="url(#bg)"/>
+  <!-- Shoulders & Formal Black Blazer -->
+  <path d="M52 384 C58 302 104 268 192 268 C280 268 326 302 332 384 Z" fill="url(#blazer)"/>
+  <!-- Blazer Lapels -->
+  <path d="M126 276 L166 384 L124 384 L106 312 Z" fill="#1C1F26"/>
+  <path d="M258 276 L218 384 L260 384 L278 312 Z" fill="#1C1F26"/>
+  <!-- Hijab Outer Drape (Deep Burgundy) -->
+  <path d="M104 164 C104 82 142 50 192 50 C242 50 280 82 280 164 C280 218 268 260 250 294 C232 326 212 356 192 364 C172 356 152 326 134 294 C116 260 104 218 104 164 Z" fill="url(#hijab)"/>
+  <path d="M126 244 C156 268 228 268 258 244 C248 292 222 336 192 356 C162 336 136 292 126 244 Z" fill="url(#hijabFold)"/>
+  <!-- Subtle Gold Kalumpang Brooch -->
+  <circle cx="222" cy="300" r="7" fill="#FACC15" stroke="#A16207" stroke-width="1.5"/>
+  <circle cx="222" cy="300" r="2.6" fill="#7B2239"/>
+  <!-- Face Oval -->
+  <ellipse cx="192" cy="176" rx="56" ry="68" fill="url(#skin)"/>
+  <!-- Inner Hijab Shadow on Forehead -->
+  <path d="M137 166 C142 114 166 102 192 102 C218 102 242 114 247 166 C236 130 216 118 192 118 C168 118 148 130 137 166 Z" fill="#461121" fill-opacity="0.32"/>
+  <!-- Eyebrows -->
+  <path d="M154 156 Q168 149 182 155" fill="none" stroke="#3B241A" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M202 155 Q216 149 230 156" fill="none" stroke="#3B241A" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Eyes -->
+  <ellipse cx="169" cy="170" rx="8.5" ry="5.5" fill="#FFFFFF"/>
+  <circle cx="170" cy="170" r="4.2" fill="#2A1A13"/>
+  <circle cx="171.6" cy="168.5" r="1.4" fill="#FFFFFF"/>
+  <path d="M159 169 Q169 162 179 169" fill="none" stroke="#24150F" stroke-width="2.2" stroke-linecap="round"/>
+  <ellipse cx="215" cy="170" rx="8.5" ry="5.5" fill="#FFFFFF"/>
+  <circle cx="214" cy="170" r="4.2" fill="#2A1A13"/>
+  <circle cx="215.6" cy="168.5" r="1.4" fill="#FFFFFF"/>
+  <path d="M205 169 Q215 162 225 169" fill="none" stroke="#24150F" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- Soft Cheeks -->
+  <ellipse cx="156" cy="192" rx="11" ry="6" fill="#C97C63" fill-opacity="0.22"/>
+  <ellipse cx="228" cy="192" rx="11" ry="6" fill="#C97C63" fill-opacity="0.22"/>
+  <!-- Nose -->
+  <path d="M192 172 L189 194 Q192 198 197 194" fill="none" stroke="#B67C59" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- Warm Dignified Smile -->
+  <path d="M174 209 Q192 223 210 209" fill="#B5645C" stroke="#8F433E" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M178 210 Q192 216 206 210" fill="#FFFDF9"/>
+</svg>

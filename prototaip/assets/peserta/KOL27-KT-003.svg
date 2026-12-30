@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384" role="img" aria-label="Potret En. Tan Boon Hock">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%">
+      <stop offset="0%" stop-color="#8A857F"/>
+      <stop offset="100%" stop-color="#585450"/>
+    </radialGradient>
+    <linearGradient id="skin" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F2CFAF"/>
+      <stop offset="100%" stop-color="#DFB28E"/>
+    </linearGradient>
+    <linearGradient id="blazer" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2D3340"/>
+      <stop offset="100%" stop-color="#151821"/>
+    </linearGradient>
+    <linearGradient id="shirt" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E4EFFA"/>
+      <stop offset="100%" stop-color="#C8DCF0"/>
+    </linearGradient>
+  </defs>
+  <rect width="384" height="384" fill="url(#bg)"/>
+  <!-- Shoulders & Charcoal Blazer -->
+  <path d="M44 384 C52 296 102 262 192 262 C282 262 332 296 340 384 Z" fill="url(#blazer)"/>
+  <!-- Pale-Blue Collared Shirt V-Opening -->
+  <polygon points="150,264 234,264 192,384" fill="url(#shirt)"/>
+  <!-- Neck -->
+  <rect x="166" y="228" width="52" height="50" rx="18" fill="#D9A984"/>
+  <!-- Shirt Collar -->
+  <polygon points="156,262 192,292 162,298" fill="#F0F6FC" stroke="#B4CCE4" stroke-width="1"/>
+  <polygon points="228,262 192,292 222,298" fill="#F0F6FC" stroke="#B4CCE4" stroke-width="1"/>
+  <!-- Neat Dark Navy Tie -->
+  <polygon points="184,284 200,284 197,300 187,300" fill="#172554"/>
+  <polygon points="187,300 197,300 205,384 179,384" fill="#1E3A8A"/>
+  <!-- Blazer Lapels -->
+  <polygon points="146,264 180,384 146,384 126,304" fill="#1F2430"/>
+  <polygon points="238,264 204,384 238,384 258,304" fill="#1F2430"/>
+  <!-- Ears -->
+  <ellipse cx="131" cy="176" rx="11" ry="18" fill="#DEB08C"/>
+  <ellipse cx="253" cy="176" rx="11" ry="18" fill="#DEB08C"/>
+  <!-- Face -->
+  <path d="M134 156 C134 102 158 84 192 84 C226 84 250 102 250 156 C250 208 228 244 192 246 C156 244 134 208 134 156 Z" fill="url(#skin)"/>
+  <!-- Neat Short Black Hair -->
+  <path d="M129 156 C126 106 148 70 194 68 C238 66 258 100 255 156 C248 128 240 112 224 106 C204 98 172 104 154 114 C140 122 136 138 129 156 Z" fill="#1C1E24"/>
+  <path d="M148 92 C172 78 214 78 238 96" fill="none" stroke="#353945" stroke-width="4" stroke-linecap="round" opacity="0.5"/>
+  <!-- Eyebrows -->
+  <path d="M150 151 Q166 146 181 151" fill="none" stroke="#221C1A" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M203 151 Q218 146 234 151" fill="none" stroke="#221C1A" stroke-width="3.4" stroke-linecap="round"/>
+  <!-- Eyes -->
+  <ellipse cx="166" cy="166" rx="7.5" ry="4.6" fill="#FFFFFF"/>
+  <circle cx="167" cy="166" r="3.6" fill="#1F1917"/>
+  <circle cx="168.4" cy="164.8" r="1.2" fill="#FFFFFF"/>
+  <ellipse cx="218" cy="166" rx="7.5" ry="4.6" fill="#FFFFFF"/>
+  <circle cx="217" cy="166" r="3.6" fill="#1F1917"/>
+  <circle cx="218.4" cy="164.8" r="1.2" fill="#FFFFFF"/>
+  <!-- Modern Thin Rectangular Eyeglasses -->
+  <rect x="145" y="155" width="41" height="23" rx="6" fill="#FFFFFF" fill-opacity="0.14" stroke="#1E2430" stroke-width="2.6"/>
+  <rect x="198" y="155" width="41" height="23" rx="6" fill="#FFFFFF" fill-opacity="0.14" stroke="#1E2430" stroke-width="2.6"/>
+  <line x1="186" y1="165" x2="198" y2="165" stroke="#1E2430" stroke-width="2.4"/>
+  <line x1="134" y1="164" x2="145" y2="165" stroke="#1E2430" stroke-width="2.2"/>
+  <line x1="239" y1="165" x2="250" y2="164" stroke="#1E2430" stroke-width="2.2"/>
+  <!-- Nose -->
+  <path d="M192 166 L190 190 Q192 195 198 190" fill="none" stroke="#BA8865" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- Confident Friendly Smile -->
+  <path d="M172 208 Q192 222 212 208" fill="none" stroke="#8C4F3E" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M177 209 Q192 217 207 209" fill="#FFFDF9" opacity="0.9"/>
+</svg>

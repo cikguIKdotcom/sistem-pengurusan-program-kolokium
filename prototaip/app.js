@@ -411,7 +411,7 @@ function formatNowTime() {
   return new Date().toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', hour12: true });
 }
 
-const STATE_STORAGE_KEY = 'kolokium_perak_state_v3';
+const STATE_STORAGE_KEY = 'kolokium_perak_state_v4';
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -582,7 +582,7 @@ function getAvatarHtml(peserta, sizeCls = 'w-12 h-12') {
     .join('')
     .toUpperCase() || 'KP';
   const src = peserta?.gambar_url || makePortraitSvg(initials);
-  return `<img src="${src}" alt="${esc(peserta?.nama_ketua || 'Pembentang')}" class="${sizeCls} rounded-full object-cover border-2 border-amber-400 shadow-md shrink-0 bg-[#111318]" />`;
+  return `<img src="${src}" alt="${esc(peserta?.nama_ketua || 'Pembentang')}" class="${sizeCls} rounded-full object-cover object-top border-2 border-amber-400 shadow-md shrink-0 bg-[#111318]" />`;
 }
 
 // --- Inisialisasi Awal ---
