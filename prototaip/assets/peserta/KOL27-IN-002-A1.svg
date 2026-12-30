@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384" role="img" aria-label="Potret Pn. Liyana binti Zaki">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%"><stop offset="0%" stop-color="#8A857F"/><stop offset="100%" stop-color="#585450"/></radialGradient>
+    <linearGradient id="hijab" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#C98A95"/><stop offset="55%" stop-color="#A66572"/><stop offset="100%" stop-color="#7F4653"/></linearGradient>
+    <linearGradient id="skin" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#EBC09D"/><stop offset="100%" stop-color="#D7A17B"/></linearGradient>
+    <linearGradient id="blazer" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#333845"/><stop offset="100%" stop-color="#181B22"/></linearGradient>
+  </defs>
+  <rect width="384" height="384" fill="url(#bg)"/>
+  <path d="M54 384 C60 302 106 268 192 268 C278 268 324 302 330 384 Z" fill="url(#blazer)"/>
+  <path d="M104 164 C104 82 142 50 192 50 C242 50 280 82 280 164 C280 218 268 262 250 296 C232 328 210 356 192 364 C174 356 152 328 134 296 C116 262 104 218 104 164 Z" fill="url(#hijab)"/>
+  <path d="M126 244 C156 268 228 268 258 244 C248 292 222 338 192 356 C162 338 136 292 126 244 Z" fill="#6F3946" fill-opacity="0.38"/>
+  <ellipse cx="192" cy="176" rx="55" ry="67" fill="url(#skin)"/>
+  <path d="M155 155 Q169 149 182 155" fill="none" stroke="#3D261C" stroke-width="3" stroke-linecap="round"/>
+  <path d="M202 155 Q215 149 229 155" fill="none" stroke="#3D261C" stroke-width="3" stroke-linecap="round"/>
+  <ellipse cx="169" cy="170" rx="8.5" ry="5.5" fill="#FFFFFF"/><circle cx="170" cy="170" r="4.2" fill="#2A1A13"/><circle cx="171.6" cy="168.5" r="1.4" fill="#FFFFFF"/>
+  <ellipse cx="215" cy="170" rx="8.5" ry="5.5" fill="#FFFFFF"/><circle cx="214" cy="170" r="4.2" fill="#2A1A13"/><circle cx="215.6" cy="168.5" r="1.4" fill="#FFFFFF"/>
+  <path d="M192 172 L189 193 Q192 197 197 193" fill="none" stroke="#B67E5B" stroke-width="2.1" stroke-linecap="round"/>
+  <path d="M173 209 Q192 224 211 209" fill="#BE6860" stroke="#964741" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M178 210 Q192 216 206 210" fill="#FFFDF9"/>
+</svg>

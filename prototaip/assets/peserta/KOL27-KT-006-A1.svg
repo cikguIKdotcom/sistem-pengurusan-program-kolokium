@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384" role="img" aria-label="Potret En. Suresh a/l Velu">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%"><stop offset="0%" stop-color="#8A857F"/><stop offset="100%" stop-color="#585450"/></radialGradient>
+    <linearGradient id="skin" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#B97B56"/><stop offset="100%" stop-color="#9A5E3D"/></linearGradient>
+    <linearGradient id="blazer" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#272A32"/><stop offset="100%" stop-color="#111318"/></linearGradient>
+  </defs>
+  <rect width="384" height="384" fill="url(#bg)"/>
+  <path d="M44 384 C52 296 102 262 192 262 C282 262 332 296 340 384 Z" fill="url(#blazer)"/>
+  <polygon points="150,264 234,264 192,384" fill="#F8FAFC"/>
+  <rect x="166" y="226" width="52" height="52" rx="18" fill="#9A5F3E"/>
+  <polygon points="156,262 192,292 162,298" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <polygon points="228,262 192,292 222,298" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <polygon points="184,284 200,284 197,300 187,300" fill="#7F1D1D"/>
+  <polygon points="187,300 197,300 205,384 179,384" fill="#991B1B"/>
+  <ellipse cx="131" cy="176" rx="11" ry="18" fill="#A66946"/>
+  <ellipse cx="253" cy="176" rx="11" ry="18" fill="#A66946"/>
+  <path d="M134 156 C134 102 158 84 192 84 C226 84 250 102 250 156 C250 208 228 244 192 246 C156 244 134 208 134 156 Z" fill="url(#skin)"/>
+  <path d="M128 156 C126 100 148 66 194 66 C240 66 258 100 255 156 C248 124 236 108 214 104 C188 98 164 106 148 118 C136 128 134 140 128 156 Z" fill="#141418"/>
+  <path d="M150 151 Q166 145 182 151" fill="none" stroke="#14100E" stroke-width="4" stroke-linecap="round"/>
+  <path d="M202 151 Q218 145 234 151" fill="none" stroke="#14100E" stroke-width="4" stroke-linecap="round"/>
+  <ellipse cx="167" cy="167" rx="8.2" ry="5.2" fill="#FFFFFF"/><circle cx="168" cy="167" r="4.1" fill="#19110D"/><circle cx="169.5" cy="165.5" r="1.3" fill="#FFFFFF"/>
+  <ellipse cx="217" cy="167" rx="8.2" ry="5.2" fill="#FFFFFF"/><circle cx="216" cy="167" r="4.1" fill="#19110D"/><circle cx="217.5" cy="165.5" r="1.3" fill="#FFFFFF"/>
+  <path d="M192 168 L189 192 Q192 197 198 192" fill="none" stroke="#7A452A" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Neat Moustache -->
+  <path d="M170 204 Q182 197 192 201 Q202 197 214 204 Q202 207 192 205 Q182 207 170 204 Z" fill="#1A1310"/>
+  <path d="M174 211 Q192 225 210 211" fill="#7F3B32" stroke="#612A24" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M178 212 Q192 218 206 212" fill="#FFFDF9"/>
+</svg>

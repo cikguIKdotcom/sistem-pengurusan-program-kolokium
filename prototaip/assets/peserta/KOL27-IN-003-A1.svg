@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384" role="img" aria-label="Potret En. Lim Wei Jian">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%"><stop offset="0%" stop-color="#8A857F"/><stop offset="100%" stop-color="#585450"/></radialGradient>
+    <linearGradient id="skin" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#F5D5B8"/><stop offset="100%" stop-color="#E4BA98"/></linearGradient>
+    <linearGradient id="blazer" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#1E3A5F"/><stop offset="100%" stop-color="#0F1D33"/></linearGradient>
+  </defs>
+  <rect width="384" height="384" fill="url(#bg)"/>
+  <path d="M46 384 C54 296 104 262 192 262 C280 262 330 296 338 384 Z" fill="url(#blazer)"/>
+  <polygon points="152,264 232,264 192,384" fill="#FFFFFF"/>
+  <rect x="167" y="226" width="50" height="52" rx="18" fill="#E0B490"/>
+  <polygon points="158,262 192,292 164,298" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <polygon points="226,262 192,292 220,298" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <polygon points="184,284 200,284 197,300 187,300" fill="#334155"/>
+  <polygon points="187,300 197,300 205,384 179,384" fill="#475569"/>
+  <ellipse cx="132" cy="175" rx="10" ry="17" fill="#E3B895"/>
+  <ellipse cx="252" cy="175" rx="10" ry="17" fill="#E3B895"/>
+  <path d="M135 156 C135 102 158 84 192 84 C226 84 249 102 249 156 C249 208 228 242 192 244 C156 242 135 208 135 156 Z" fill="url(#skin)"/>
+  <path d="M129 154 C128 100 152 66 196 66 C238 66 258 98 255 154 C248 126 238 110 218 104 C194 98 168 108 150 116 C138 124 134 138 129 154 Z" fill="#1A1C22"/>
+  <path d="M151 153 Q167 148 182 153" fill="none" stroke="#221E1C" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M202 153 Q217 148 233 153" fill="none" stroke="#221E1C" stroke-width="3.2" stroke-linecap="round"/>
+  <ellipse cx="167" cy="167" rx="7.2" ry="4.4" fill="#FFFFFF"/><circle cx="168" cy="167" r="3.5" fill="#1B1614"/><circle cx="169.3" cy="165.8" r="1.1" fill="#FFFFFF"/>
+  <ellipse cx="217" cy="167" rx="7.2" ry="4.4" fill="#FFFFFF"/><circle cx="216" cy="167" r="3.5" fill="#1B1614"/><circle cx="217.3" cy="165.8" r="1.1" fill="#FFFFFF"/>
+  <path d="M192 168 L190 191 Q192 195 197 191" fill="none" stroke="#C29371" stroke-width="2.1" stroke-linecap="round"/>
+  <path d="M173 209 Q192 222 211 209" fill="none" stroke="#9A5C4B" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M178 210 Q192 217 206 210" fill="#FFFDF9"/>
+</svg>

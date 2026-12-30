@@ -545,8 +545,8 @@ const INITIAL_STATE = {
       gambar_url: 'assets/peserta/KOL27-IN-001.jpg',
       ahli: ['En. Faizal bin Hashim', 'Cik Nadia binti Kamarul'],
       ahli_detail: [
-        { nama: 'En. Faizal bin Hashim', email: 'faizal.smkrpb@moe-dl.edu.my' },
-        { nama: 'Cik Nadia binti Kamarul', email: 'nadia.smkrpb@gmail.com' }
+        { nama: 'En. Faizal bin Hashim', email: 'faizal.smkrpb@moe-dl.edu.my', gambar_url: 'assets/peserta/KOL27-IN-001-A1.svg' },
+        { nama: 'Cik Nadia binti Kamarul', email: 'nadia.smkrpb@gmail.com', gambar_url: 'assets/peserta/KOL27-IN-001-A2.svg' }
       ],
       jenis_org: 'Guru / Warga Sekolah',
       kod_org: 'AEA2041',
@@ -589,6 +589,9 @@ const INITIAL_STATE = {
       nama_ketua: 'En. Muhammad Syafiq bin Rosli',
       gambar_url: 'assets/peserta/KOL27-IN-002.jpg',
       ahli: ['Pn. Liyana binti Zaki'],
+      ahli_detail: [
+        { nama: 'Pn. Liyana binti Zaki', email: 'liyana.sksa@moe-dl.edu.my', gambar_url: 'assets/peserta/KOL27-IN-002-A1.svg' }
+      ],
       organisasi: 'SK Seri Ampang, Ipoh',
       daerah: 'KINTA UTARA',
       negeri: 'PERAK',
@@ -620,6 +623,9 @@ const INITIAL_STATE = {
       nama_ketua: 'Dr. Kavitha a/p Subramaniam',
       gambar_url: 'assets/peserta/KOL27-IN-003.jpg',
       ahli: ['En. Lim Wei Jian'],
+      ahli_detail: [
+        { nama: 'En. Lim Wei Jian', email: 'weijian.kvkk@moe-dl.edu.my', gambar_url: 'assets/peserta/KOL27-IN-003-A1.svg' }
+      ],
       organisasi: 'Kolej Vokasional Kuala Kangsar',
       daerah: 'KUALA KANGSAR',
       negeri: 'PERAK',
@@ -684,6 +690,9 @@ const INITIAL_STATE = {
       nama_ketua: 'Cikgu Amirul Hakim bin Salleh',
       gambar_url: 'assets/peserta/KOL27-KT-001.jpg',
       ahli: ['Pn. Maznah binti Idris'],
+      ahli_detail: [
+        { nama: 'Pn. Maznah binti Idris', email: 'maznah.skc@moe-dl.edu.my', gambar_url: 'assets/peserta/KOL27-KT-001-A1.svg' }
+      ],
       organisasi: 'SK Clifford, Kuala Kangsar',
       daerah: 'KUALA KANGSAR',
       negeri: 'PERAK',
@@ -749,6 +758,9 @@ const INITIAL_STATE = {
       nama_ketua: 'En. Tan Boon Hock',
       gambar_url: 'assets/peserta/KOL27-KT-003.svg',
       ahli: ['Cik Wong Mei Ling'],
+      ahli_detail: [
+        { nama: 'Cik Wong Mei Ling', email: 'meiling.samtet@moe-dl.edu.my', gambar_url: 'assets/peserta/KOL27-KT-003-A1.svg' }
+      ],
       organisasi: 'SMJK Sam Tet, Ipoh',
       daerah: 'KINTA UTARA',
       negeri: 'PERAK',
@@ -835,6 +847,9 @@ const INITIAL_STATE = {
       nama_ketua: 'Pn. Malathi a/p Krishnan',
       gambar_url: 'assets/peserta/KOL27-KT-006.jpg',
       ahli: ['En. Suresh a/l Velu'],
+      ahli_detail: [
+        { nama: 'En. Suresh a/l Velu', email: 'suresh.sjkt@moe-dl.edu.my', gambar_url: 'assets/peserta/KOL27-KT-006-A1.svg' }
+      ],
       organisasi: 'SJKT Kampung Simee, Ipoh',
       daerah: 'KINTA UTARA',
       negeri: 'PERAK',
@@ -891,6 +906,9 @@ const INITIAL_STATE = {
       nama_ketua: 'Pn. Nurul Izzati binti Hamid',
       gambar_url: 'assets/peserta/KOL27-KT-008.jpg',
       ahli: ['Cik Syahirah binti Ali'],
+      ahli_detail: [
+        { nama: 'Cik Syahirah binti Ali', email: 'syahirah.acs@moe-dl.edu.my', gambar_url: 'assets/peserta/KOL27-KT-008-A1.svg' }
+      ],
       organisasi: 'SK Methodist (ACS), Teluk Intan',
       daerah: 'HILIR PERAK',
       negeri: 'PERAK',

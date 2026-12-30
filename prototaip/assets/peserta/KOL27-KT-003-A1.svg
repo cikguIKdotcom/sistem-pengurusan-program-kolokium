@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384" role="img" aria-label="Potret Cik Wong Mei Ling">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%"><stop offset="0%" stop-color="#8A857F"/><stop offset="100%" stop-color="#585450"/></radialGradient>
+    <linearGradient id="skin" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#F7DAC0"/><stop offset="100%" stop-color="#E7BFA0"/></linearGradient>
+    <linearGradient id="blazer" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#272A34"/><stop offset="100%" stop-color="#111318"/></linearGradient>
+  </defs>
+  <rect width="384" height="384" fill="url(#bg)"/>
+  <!-- Shoulder-length Neat Dark Hair Back -->
+  <path d="M110 170 C106 84 142 54 192 54 C242 54 278 84 274 170 C274 232 268 282 254 310 L130 310 C116 282 110 232 110 170 Z" fill="#1C1B20"/>
+  <!-- Shoulders & Dark Blazer over Cream Blouse -->
+  <path d="M56 384 C62 302 108 268 192 268 C276 268 322 302 328 384 Z" fill="url(#blazer)"/>
+  <path d="M150 270 L234 270 L212 384 L172 384 Z" fill="#F8F4EC"/>
+  <rect x="170" y="226" width="44" height="50" rx="16" fill="#E6BE9D"/>
+  <!-- Face -->
+  <ellipse cx="192" cy="174" rx="54" ry="66" fill="url(#skin)"/>
+  <!-- Side-parted Neat Fringe -->
+  <path d="M134 166 C136 106 164 82 204 84 C236 86 250 118 250 164 C242 132 228 116 208 110 C186 122 158 134 134 166 Z" fill="#1C1B20"/>
+  <path d="M156 154 Q169 149 182 154" fill="none" stroke="#312420" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M202 154 Q215 149 228 154" fill="none" stroke="#312420" stroke-width="2.6" stroke-linecap="round"/>
+  <ellipse cx="169" cy="169" rx="7.8" ry="4.8" fill="#FFFFFF"/><circle cx="170" cy="169" r="3.7" fill="#211815"/><circle cx="171.4" cy="167.8" r="1.2" fill="#FFFFFF"/>
+  <ellipse cx="215" cy="169" rx="7.8" ry="4.8" fill="#FFFFFF"/><circle cx="214" cy="169" r="3.7" fill="#211815"/><circle cx="215.4" cy="167.8" r="1.2" fill="#FFFFFF"/>
+  <ellipse cx="155" cy="189" rx="10" ry="5" fill="#DF8F7D" fill-opacity="0.22"/>
+  <ellipse cx="229" cy="189" rx="10" ry="5" fill="#DF8F7D" fill-opacity="0.22"/>
+  <path d="M192 171 L190 191 Q192 195 196 191" fill="none" stroke="#C59678" stroke-width="1.9" stroke-linecap="round"/>
+  <path d="M174 208 Q192 222 210 208" fill="#C96F69" stroke="#A14F4B" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="M178 209 Q192 216 206 209" fill="#FFFDF9"/>
+</svg>

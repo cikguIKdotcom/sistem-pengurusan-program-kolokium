@@ -411,7 +411,7 @@ function formatNowTime() {
   return new Date().toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', hour12: true });
 }
 
-const STATE_STORAGE_KEY = 'kolokium_perak_state_v4';
+const STATE_STORAGE_KEY = 'kolokium_perak_state_v5';
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -573,16 +573,93 @@ function refreshIcons() {
   }
 }
 
-function getAvatarHtml(peserta, sizeCls = 'w-12 h-12') {
-  const initials = (peserta?.nama_ketua || 'KP')
+function getInitialsForName(name) {
+  return (name || 'KP')
     .replace(/^(Ts\.|Dr\.|Prof\.|Pn\.|En\.|Cikgu|Cik|Ustaz|Tn\.|Hj\.)\s*/gi, '')
     .split(/\s+/)
     .slice(0, 2)
     .map(w => w[0] || '')
     .join('')
     .toUpperCase() || 'KP';
-  const src = peserta?.gambar_url || makePortraitSvg(initials);
-  return `<img src="${src}" alt="${esc(peserta?.nama_ketua || 'Pembentang')}" class="${sizeCls} rounded-full object-cover object-top border-2 border-amber-400 shadow-md shrink-0 bg-[#111318]" />`;
+}
+
+function getTeamMembersNormalized(peserta) {
+  if (!peserta) return [];
+  if (Array.isArray(peserta.ahli_detail) && peserta.ahli_detail.length) {
+    return peserta.ahli_detail
+      .filter(a => a && (a.nama || a.email))
+      .map(a => ({
+        nama: a.nama || a.email || 'Ahli Pasukan',
+        email: a.email || '',
+        gambar_url: a.gambar_url || ''
+      }));
+  }
+  return (peserta.ahli || []).filter(Boolean).map(nm => ({ nama: nm, email: '', gambar_url: '' }));
+}
+
+function getSingleMemberAvatarHtml(name, gambarUrl, sizeCls = 'w-10 h-10', ringCls = 'border-2 border-amber-400 shadow-md', titleText = '') {
+  const src = gambarUrl || makePortraitSvg(getInitialsForName(name));
+  const titleAttr = titleText ? ` title="${esc(titleText)}"` : ` title="${esc(name || 'Pembentang')}"`;
+  return `<img src="${src}" alt="${esc(name || 'Pembentang')}"${titleAttr} class="${sizeCls} rounded-full object-cover object-top ${ringCls} shrink-0 bg-[#111318]" />`;
+}
+
+function getTeamSubAvatarSize(sizeCls) {
+  if (/\bw-(20|24)\b/.test(sizeCls)) return { sz: 'w-12 h-12 sm:w-14 sm:h-14', overlap: '-ml-4' };
+  if (/\bw-16\b/.test(sizeCls)) return { sz: 'w-11 h-11', overlap: '-ml-3.5' };
+  if (/\bw-14\b/.test(sizeCls)) return { sz: 'w-10 h-10', overlap: '-ml-3' };
+  if (/\bw-(11|12)\b/.test(sizeCls)) return { sz: 'w-9 h-9', overlap: '-ml-2.5' };
+  return { sz: 'w-7 h-7', overlap: '-ml-2' };
+}
+
+function getAvatarHtml(peserta, sizeCls = 'w-12 h-12', showTeam = true) {
+  const ketuaImg = getSingleMemberAvatarHtml(
+    peserta?.nama_ketua || 'Pembentang',
+    peserta?.gambar_url || '',
+    sizeCls,
+    'border-2 border-amber-400 shadow-md relative z-20',
+    `Ketua: ${peserta?.nama_ketua || 'Pembentang'}`
+  );
+  if (!showTeam || !peserta) return ketuaImg;
+  const members = getTeamMembersNormalized(peserta);
+  if (!members.length) return ketuaImg;
+
+  const { sz, overlap } = getTeamSubAvatarSize(sizeCls);
+  const visible = members.slice(0, 3);
+  const extraCount = members.length - visible.length;
+
+  return `
+    <div class="inline-flex items-center shrink-0" title="Pasukan (${1 + members.length} org): ${esc(peserta.nama_ketua)}${members.length ? `, ${esc(members.map(m => m.nama).join(', '))}` : ''}">
+      ${ketuaImg}
+      ${visible.map((m, idx) => getSingleMemberAvatarHtml(
+        m.nama,
+        m.gambar_url,
+        `${sz} ${overlap}`,
+        `border-2 border-white ring-1 ring-amber-400/75 shadow relative z-${Math.max(0, 10 - idx * 5)}`,
+        `Ahli #${idx + 1}: ${m.nama}`
+      )).join('')}
+      ${extraCount > 0 ? `<span class="${sz} ${overlap} rounded-full bg-[#111318] text-amber-300 border-2 border-white ring-1 ring-amber-400/75 font-mono-code font-extrabold text-[10px] flex items-center justify-center shrink-0 relative z-0">+${extraCount}</span>` : ''}
+    </div>`;
+}
+
+function renderTeamMembersGalleryHtml(peserta) {
+  if (!peserta) return '';
+  const members = getTeamMembersNormalized(peserta);
+  const all = [
+    { nama: peserta.nama_ketua, peranan: 'Ketua Pembentang', gambar_url: peserta.gambar_url || '', isKetua: true },
+    ...members.map((m, idx) => ({ nama: m.nama, peranan: `Ahli Pasukan #${idx + 1}`, gambar_url: m.gambar_url || '', isKetua: false }))
+  ];
+  return `
+    <div class="flex flex-wrap gap-2.5">
+      ${all.map(person => `
+        <div class="flex items-center gap-2.5 px-3 py-2 rounded-xl border ${person.isKetua ? 'bg-amber-50/70 border-amber-400' : 'bg-white border-slate-200'}">
+          ${getSingleMemberAvatarHtml(person.nama, person.gambar_url, 'w-10 h-10', person.isKetua ? 'border-2 border-amber-400 shadow-sm' : 'border-2 border-slate-300 shadow-sm')}
+          <div class="min-w-0">
+            <div class="text-[9px] font-extrabold uppercase tracking-wider ${person.isKetua ? 'text-[#A16207]' : 'text-slate-500'}">${esc(person.peranan)}</div>
+            <div class="font-heading font-bold text-xs text-[#111318] leading-tight">${esc(person.nama)}</div>
+          </div>
+        </div>
+      `).join('')}
+    </div>`;
 }
 
 // --- Inisialisasi Awal ---
@@ -1170,17 +1247,19 @@ function openPublicPesertaModal(pesertaId) {
       <button type="button" onclick="closeModal()" class="p-1 text-slate-300 hover:text-white shrink-0">✕</button>
     </div>
     <div class="p-5 space-y-4 text-xs">
-      <div class="grid sm:grid-cols-2 gap-3">
-        <div class="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-1">
-          <div class="text-[10px] font-bold uppercase text-[#A16207]">Pembentang &amp; Pasukan</div>
-          <div class="font-heading font-bold text-sm text-[#111318]">${esc(p.nama_ketua)}</div>
-          ${ahliNames.length ? `<div class="text-[11px] text-slate-600">Ahli: ${esc(ahliNames.join(', '))}</div>` : `<div class="text-[11px] text-slate-500">Penyertaan Individu</div>`}
+      <!-- Galeri Potret Ketua & Semua Ahli Pasukan -->
+      <div class="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-[10px] font-bold uppercase text-[#A16207]">Barisan Pembentang &amp; Ahli Pasukan (${1 + ahliNames.length} Orang)</div>
+          <span class="text-[10px] font-semibold text-slate-500">${ahliNames.length ? 'Penyertaan Berkumpulan' : 'Penyertaan Individu'}</span>
         </div>
-        <div class="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-1">
-          <div class="text-[10px] font-bold uppercase text-[#A16207]">Organisasi &amp; Lokasi</div>
-          <div class="font-bold text-[#111318]">${esc(p.organisasi)}</div>
-          <div class="text-[11px] text-slate-600">${esc([p.daerah, p.negeri].filter(Boolean).join(', ') || 'Malaysia')}</div>
-        </div>
+        ${renderTeamMembersGalleryHtml(p)}
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-1">
+        <div class="text-[10px] font-bold uppercase text-[#A16207]">Organisasi &amp; Lokasi</div>
+        <div class="font-bold text-[#111318]">${esc(p.organisasi)}</div>
+        <div class="text-[11px] text-slate-600">${esc([p.daerah, p.negeri].filter(Boolean).join(', ') || 'Malaysia')}</div>
       </div>
       <div class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-300 space-y-1">
         <div class="text-[10px] font-bold uppercase text-amber-950">Sinopsis Ringkas</div>
@@ -2239,10 +2318,18 @@ function renderDaftar() {
                 </div>
                 <div id="ahli-container" class="space-y-2">
                   ${Array.from({ length: ui.daftarAhliCount }).map((_, idx) => `
-                    <div class="ahli-row grid sm:grid-cols-12 gap-2 items-center">
-                      <input type="text" name="ahli_nama" placeholder="Nama Penuh Ahli #${idx + 1} (Pilihan)" class="sm:col-span-6 px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
-                      <input type="email" name="ahli_email" placeholder="E-mel SSO Ahli #${idx + 1} (Paparan Sahaja)" class="sm:col-span-5 px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
-                      <button type="button" onclick="removeAhliRow(this)" class="sm:col-span-1 px-2.5 py-2 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-600 hover:text-red-700 text-xs font-bold">✕</button>
+                    <div class="ahli-row grid sm:grid-cols-12 gap-2 items-center p-2 rounded-xl bg-[#F8F7F4] border border-slate-200">
+                      <div class="sm:col-span-2 flex items-center gap-1.5">
+                        <img src="${makePortraitSvg(`A${idx + 1}`)}" alt="Foto Ahli #${idx + 1}" class="ahli-photo-preview w-9 h-9 rounded-full object-cover object-top border border-amber-400 bg-[#111318] shrink-0" />
+                        <label class="cursor-pointer px-2 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-300 text-[10px] font-bold text-[#111318] whitespace-nowrap" title="Muat naik gambar ahli">
+                          📷 Foto
+                          <input type="file" accept="image/*" onchange="handleAhliRowPhotoUpload(this)" class="hidden" />
+                        </label>
+                        <input type="hidden" name="ahli_gambar" value="" />
+                      </div>
+                      <input type="text" name="ahli_nama" placeholder="Nama Penuh Ahli #${idx + 1} (Pilihan)" class="sm:col-span-5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                      <input type="email" name="ahli_email" placeholder="E-mel SSO Ahli #${idx + 1} (Paparan Sahaja)" class="sm:col-span-4 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                      <button type="button" onclick="removeAhliRow(this)" class="sm:col-span-1 px-2.5 py-2 rounded-lg bg-white hover:bg-red-100 border border-slate-200 text-slate-600 hover:text-red-700 text-xs font-bold">✕</button>
                     </div>
                   `).join('')}
                 </div>
@@ -2672,12 +2759,56 @@ function addAhliRow(containerId = 'ahli-container', katId = ui.daftarKategori) {
   const nextNum = currentRows + 1;
   if (containerId === 'ahli-container') ui.daftarAhliCount = nextNum;
   const row = document.createElement('div');
-  row.className = 'ahli-row grid sm:grid-cols-12 gap-2 items-center';
+  row.className = 'ahli-row grid sm:grid-cols-12 gap-2 items-center p-2 rounded-xl bg-[#F8F7F4] border border-slate-200';
   row.innerHTML = `
-    <input type="text" name="ahli_nama" placeholder="Nama Penuh Ahli #${nextNum} (Pilihan)" class="sm:col-span-6 px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
-    <input type="email" name="ahli_email" placeholder="E-mel SSO Ahli #${nextNum} (Paparan Sahaja)" class="sm:col-span-5 px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
-    <button type="button" onclick="removeAhliRow(this)" class="sm:col-span-1 px-2.5 py-2 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-600 hover:text-red-700 text-xs font-bold">✕</button>`;
+    <div class="sm:col-span-2 flex items-center gap-1.5">
+      <img src="${makePortraitSvg(`A${nextNum}`)}" alt="Foto Ahli #${nextNum}" class="ahli-photo-preview w-9 h-9 rounded-full object-cover object-top border border-amber-400 bg-[#111318] shrink-0" />
+      <label class="cursor-pointer px-2 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-300 text-[10px] font-bold text-[#111318] whitespace-nowrap" title="Muat naik gambar ahli">
+        📷 Foto
+        <input type="file" accept="image/*" onchange="handleAhliRowPhotoUpload(this)" class="hidden" />
+      </label>
+      <input type="hidden" name="ahli_gambar" value="" />
+    </div>
+    <input type="text" name="ahli_nama" placeholder="Nama Penuh Ahli #${nextNum} (Pilihan)" class="sm:col-span-5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
+    <input type="email" name="ahli_email" placeholder="E-mel SSO Ahli #${nextNum} (Paparan Sahaja)" class="sm:col-span-4 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
+    <button type="button" onclick="removeAhliRow(this)" class="sm:col-span-1 px-2.5 py-2 rounded-lg bg-white hover:bg-red-100 border border-slate-200 text-slate-600 hover:text-red-700 text-xs font-bold">✕</button>`;
   box.appendChild(row);
+}
+
+function handleAhliRowPhotoUpload(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const row = input.closest('.ahli-row');
+  if (!row) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result || '');
+    const hidden = row.querySelector('input[name="ahli_gambar"]');
+    const img = row.querySelector('.ahli-photo-preview');
+    if (hidden) hidden.value = dataUrl;
+    if (img) img.src = dataUrl;
+    showToast(`Foto ahli "${file.name}" dimuat naik!`);
+  };
+  reader.readAsDataURL(file);
+}
+
+function handleUploadMemberPhoto(e, pesertaId, memberIdx) {
+  const file = e.target?.files?.[0];
+  const p = getPeserta(pesertaId);
+  if (!file || !p) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (!Array.isArray(p.ahli_detail) || !p.ahli_detail.length) {
+      p.ahli_detail = getTeamMembersNormalized(p);
+    }
+    if (p.ahli_detail[memberIdx]) {
+      p.ahli_detail[memberIdx].gambar_url = String(reader.result || '');
+      recordAudit('URUSETIA_VENUE', 'KEMASKINI_GAMBAR_AHLI', `Gambar ahli pasukan ${p.ahli_detail[memberIdx].nama} (${p.peserta_id}) dikemaskini.`);
+      renderCurrentPage();
+      showToast(`Gambar ahli ${p.ahli_detail[memberIdx].nama} berjaya dikemaskini!`);
+    }
+  };
+  reader.readAsDataURL(file);
 }
 
 function removeAhliRow(btn) {
@@ -2807,8 +2938,9 @@ function handleDaftarSubmit(e) {
     document.querySelectorAll('#ahli-container .ahli-row').forEach(row => {
       const aNama = (row.querySelector('input[name="ahli_nama"]')?.value || '').trim();
       const aEmail = (row.querySelector('input[name="ahli_email"]')?.value || '').trim().toLowerCase();
+      const aImg = (row.querySelector('input[name="ahli_gambar"]')?.value || '').trim();
       if (aNama || aEmail) {
-        ahliDetail.push({ nama: aNama || aEmail.split('@')[0], email: aEmail });
+        ahliDetail.push({ nama: aNama || aEmail.split('@')[0], email: aEmail, gambar_url: aImg });
       }
     });
   }
@@ -3198,21 +3330,27 @@ function renderPortalPeserta() {
               <span class="font-mono-code text-amber-300">${1 + ahliList.length} / ${katMode.maks} Org</span>
             </div>
             <div class="divide-y divide-slate-100 text-xs">
-              <div class="p-3.5 bg-amber-50/50 space-y-0.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="font-bold text-[#111318]">${esc(p.nama_ketua)}</span>
-                  <span class="px-2 py-0.5 rounded bg-[#111318] text-amber-300 text-[9px] font-extrabold">KETUA · EDIT 3×</span>
+              <div class="p-3.5 bg-amber-50/50 flex items-center gap-3">
+                ${getSingleMemberAvatarHtml(p.nama_ketua, p.gambar_url, 'w-11 h-11', 'border-2 border-amber-400 shadow-sm')}
+                <div class="min-w-0 flex-1 space-y-0.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold text-[#111318] truncate">${esc(p.nama_ketua)}</span>
+                    <span class="px-2 py-0.5 rounded bg-[#111318] text-amber-300 text-[9px] font-extrabold shrink-0">KETUA · EDIT 3×</span>
+                  </div>
+                  <div class="font-mono-code text-[10px] text-slate-600 truncate">${esc(p.email_ketua || '—')}</div>
+                  ${p.no_tel ? `<div class="text-[10px] text-slate-500">Tel: ${esc(p.no_tel)}</div>` : ''}
                 </div>
-                <div class="font-mono-code text-[10px] text-slate-600">${esc(p.email_ketua || '—')}</div>
-                ${p.no_tel ? `<div class="text-[10px] text-slate-500">Tel: ${esc(p.no_tel)}</div>` : ''}
               </div>
               ${ahliList.length ? ahliList.map((a, i) => `
-                <div class="p-3.5 space-y-0.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="font-semibold text-slate-800">${esc(a.nama)}</span>
-                    <span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 text-[9px] font-bold">AHLI #${i + 1} · PAPARAN</span>
+                <div class="p-3.5 flex items-center gap-3">
+                  ${getSingleMemberAvatarHtml(a.nama, a.gambar_url, 'w-10 h-10', 'border-2 border-slate-300 shadow-sm')}
+                  <div class="min-w-0 flex-1 space-y-0.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-semibold text-slate-800 truncate">${esc(a.nama)}</span>
+                      <span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 text-[9px] font-bold shrink-0">AHLI #${i + 1} · PAPARAN</span>
+                    </div>
+                    <div class="font-mono-code text-[10px] text-slate-500 truncate">${esc(a.email || 'Tiada e-mel SSO')}</div>
                   </div>
-                  <div class="font-mono-code text-[10px] text-slate-500">${esc(a.email || 'Tiada e-mel SSO')}</div>
                 </div>
               `).join('') : `
                 <div class="p-4 text-[11px] text-slate-500 text-center">${katMode.isIndividu ? 'Penyertaan Individu (1 Orang)' : 'Tiada ahli kumpulan tambahan'}</div>
@@ -3620,10 +3758,18 @@ function openPesertaEditModal(pesertaId) {
           </div>
           <div id="ep-ahli-container" class="space-y-2">
             ${ahliList.slice(0, maxExtra).map((a, idx) => `
-              <div class="ahli-row grid sm:grid-cols-12 gap-2 items-center">
-                <input type="text" name="ahli_nama" value="${esc(a.nama)}" placeholder="Nama Ahli #${idx + 1}" class="sm:col-span-6 px-3 py-2 rounded-lg border border-slate-300 text-xs" />
-                <input type="email" name="ahli_email" value="${esc(a.email || '')}" placeholder="E-mel SSO Ahli #${idx + 1}" class="sm:col-span-5 px-3 py-2 rounded-lg border border-slate-300 text-xs" />
-                <button type="button" onclick="removeAhliRow(this)" class="sm:col-span-1 px-2 py-2 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-600 text-xs font-bold">✕</button>
+              <div class="ahli-row grid sm:grid-cols-12 gap-2 items-center p-2 rounded-xl bg-[#F8F7F4] border border-slate-200">
+                <div class="sm:col-span-2 flex items-center gap-1.5">
+                  <img src="${esc(a.gambar_url || makePortraitSvg(getInitialsForName(a.nama)))}" alt="Foto ${esc(a.nama)}" class="ahli-photo-preview w-9 h-9 rounded-full object-cover object-top border border-amber-400 bg-[#111318] shrink-0" />
+                  <label class="cursor-pointer px-2 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-300 text-[10px] font-bold text-[#111318] whitespace-nowrap" title="Tukar gambar ahli">
+                    📷 Foto
+                    <input type="file" accept="image/*" onchange="handleAhliRowPhotoUpload(this)" class="hidden" />
+                  </label>
+                  <input type="hidden" name="ahli_gambar" value="${esc(a.gambar_url || '')}" />
+                </div>
+                <input type="text" name="ahli_nama" value="${esc(a.nama)}" placeholder="Nama Ahli #${idx + 1}" class="sm:col-span-5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs" />
+                <input type="email" name="ahli_email" value="${esc(a.email || '')}" placeholder="E-mel SSO Ahli #${idx + 1}" class="sm:col-span-4 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs" />
+                <button type="button" onclick="removeAhliRow(this)" class="sm:col-span-1 px-2 py-2 rounded-lg bg-white hover:bg-red-100 border border-slate-200 text-slate-600 text-xs font-bold">✕</button>
               </div>
             `).join('')}
           </div>
@@ -3678,7 +3824,8 @@ function savePesertaEditModal(e, pesertaId) {
     document.querySelectorAll('#ep-ahli-container .ahli-row').forEach(row => {
       const aNama = (row.querySelector('input[name="ahli_nama"]')?.value || '').trim();
       const aEmail = (row.querySelector('input[name="ahli_email"]')?.value || '').trim().toLowerCase();
-      if (aNama || aEmail) newAhli.push({ nama: aNama || aEmail.split('@')[0], email: aEmail });
+      const aImg = (row.querySelector('input[name="ahli_gambar"]')?.value || '').trim();
+      if (aNama || aEmail) newAhli.push({ nama: aNama || aEmail.split('@')[0], email: aEmail, gambar_url: aImg });
     });
     p.ahli_detail = newAhli.slice(0, Math.max(0, katMode.maks - 1));
     p.ahli = p.ahli_detail.map(a => a.nama);
@@ -7087,15 +7234,27 @@ function renderUrusetiaWorkspace() {
                       ${isCurrent ? '<span class="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">● AKTIF DI LED</span>' : ''}
                     </div>
                     <h4 class="font-heading font-bold text-sm text-[#111318] leading-snug mt-0.5">${esc(p.tajuk)}</h4>
-                    <div class="text-xs font-semibold text-slate-700 mt-1">${esc(p.nama_ketua)}</div>
+                    <div class="text-xs font-semibold text-slate-700 mt-1">${esc(p.nama_ketua)}${getTeamMembersNormalized(p).length ? ` <span class="text-slate-500 font-normal">+ ${esc(getTeamMembersNormalized(p).map(m => m.nama).join(', '))}</span>` : ''}</div>
                     <div class="text-[11px] text-slate-500">${esc(p.organisasi)} · ${esc(p.masa_slot || '')}</div>
                   </div>
                 </div>
 
+                ${getTeamMembersNormalized(p).length ? `
+                  <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+                    ${getTeamMembersNormalized(p).map((m, mIdx) => `
+                      <label class="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F8F7F4] hover:bg-amber-50 border border-slate-200 text-[10px] font-bold text-slate-700">
+                        ${getSingleMemberAvatarHtml(m.nama, m.gambar_url, 'w-5 h-5', 'border border-amber-400')}
+                        <span>📷 ${esc(m.nama)}</span>
+                        <input type="file" accept="image/*" onchange="handleUploadMemberPhoto(event, '${p.peserta_id}', ${mIdx})" class="hidden" />
+                      </label>
+                    `).join('')}
+                  </div>
+                ` : ''}
+
                 <div class="pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
                   <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-[#111318] text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <i data-lucide="camera" class="w-3.5 h-3.5 text-[#A16207]"></i>
-                    <span>Muat Naik Gambar</span>
+                    <span>Gambar Ketua</span>
                     <input type="file" accept="image/*" onchange="handleUploadPresenterPhoto(event, '${p.peserta_id}')" class="hidden" />
                   </label>
                   <div class="flex gap-1.5">

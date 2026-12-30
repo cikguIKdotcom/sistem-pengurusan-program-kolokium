@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384" role="img" aria-label="Potret Cik Syahirah binti Ali">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%"><stop offset="0%" stop-color="#8A857F"/><stop offset="100%" stop-color="#585450"/></radialGradient>
+    <linearGradient id="hijab" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#E7D4A8"/><stop offset="58%" stop-color="#CBB37E"/><stop offset="100%" stop-color="#9E8755"/></linearGradient>
+    <linearGradient id="skin" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#EDC2A0"/><stop offset="100%" stop-color="#D8A37D"/></linearGradient>
+    <linearGradient id="blazer" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#1E293B"/><stop offset="100%" stop-color="#0F172A"/></linearGradient>
+  </defs>
+  <rect width="384" height="384" fill="url(#bg)"/>
+  <path d="M56 384 C62 304 106 270 192 270 C278 270 322 304 328 384 Z" fill="url(#blazer)"/>
+  <path d="M106 162 C106 82 144 52 192 52 C240 52 278 82 278 162 C278 216 266 260 248 294 C230 326 210 354 192 362 C174 354 154 326 136 294 C118 260 106 216 106 162 Z" fill="url(#hijab)"/>
+  <path d="M128 242 C158 268 226 268 256 242 C246 290 220 336 192 354 C164 336 138 290 128 242 Z" fill="#8C7444" fill-opacity="0.34"/>
+  <ellipse cx="192" cy="176" rx="54" ry="66" fill="url(#skin)"/>
+  <path d="M155 156 Q169 149 182 155" fill="none" stroke="#3B241A" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M202 155 Q215 149 229 156" fill="none" stroke="#3B241A" stroke-width="2.8" stroke-linecap="round"/>
+  <ellipse cx="170" cy="170" rx="8.5" ry="5.5" fill="#FFFFFF"/><circle cx="171" cy="170" r="4.2" fill="#2A1A13"/><circle cx="172.5" cy="168.5" r="1.4" fill="#FFFFFF"/>
+  <ellipse cx="214" cy="170" rx="8.5" ry="5.5" fill="#FFFFFF"/><circle cx="213" cy="170" r="4.2" fill="#2A1A13"/><circle cx="214.5" cy="168.5" r="1.4" fill="#FFFFFF"/>
+  <ellipse cx="156" cy="190" rx="10" ry="5.5" fill="#D58670" fill-opacity="0.22"/>
+  <ellipse cx="228" cy="190" rx="10" ry="5.5" fill="#D58670" fill-opacity="0.22"/>
+  <path d="M192 172 L190 192 Q192 196 196 192" fill="none" stroke="#BA8462" stroke-width="2" stroke-linecap="round"/>
+  <path d="M174 208 Q192 223 210 208" fill="#C46B62" stroke="#9B4C45" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M178 209 Q192 216 206 209" fill="#FFFDF9"/>
+</svg>
