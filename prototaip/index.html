@@ -45,80 +45,93 @@
   <!-- JALUR RASMI 3 WARNA BENDERA NEGERI PERAK (PUTIH · KUNING · HITAM) -->
   <div class="perak-tristripe sticky top-0 z-50"></div>
 
-  <!-- BAR SIMULASI PROTOTYPER / PENUKAR SSO (KHAS UNTUK UJIAN PROTOTIP) -->
-  <div class="bg-[#181B22] text-slate-200 border-b border-white/10 text-xs">
-    <div class="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+  <!-- BAR SIMULASI PROTOTYPER / PENUKAR SSO (BOLEH DILIPAT SUPAYA SKRIN LUAS) -->
+  <div id="proto-switcher-bar" class="bg-[#181B22] text-slate-200 border-b border-white/10 text-xs">
+    <div class="max-w-7xl mx-auto px-3 sm:px-4 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <span class="perak-flag-mini" title="Bendera Negeri Perak: Putih · Kuning · Hitam">
           <span></span><span></span><span></span>
         </span>
-        <span class="font-semibold text-amber-300 uppercase tracking-wider text-[11px]">Mod Prototaip Interaktif</span>
-        <span class="hidden lg:inline text-slate-400">· Tukar peranan SSO untuk melihat paparan khusus setiap peranan (tiada menu serabut).</span>
+        <span class="font-semibold text-amber-300 uppercase tracking-wider text-[11px]">Mod Prototaip</span>
+        <span class="hidden lg:inline text-slate-400">· Tukar peranan SSO untuk melihat paparan khusus setiap peranan.</span>
       </div>
-      <div class="flex items-center gap-2 flex-wrap">
-        <label for="sso-role-switcher" class="text-slate-400 font-medium">Akaun SSO Aktif:</label>
-        <select id="sso-role-switcher" onchange="switchSsoProfile(this.value)" class="bg-[#111318] text-amber-300 border border-amber-400/40 rounded-md px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer">
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+        <label for="sso-role-switcher" class="hidden sm:inline text-slate-400 font-medium">Akaun SSO:</label>
+        <select id="sso-role-switcher" onchange="switchSsoProfile(this.value)" class="bg-[#111318] text-amber-300 border border-amber-400/40 rounded-md px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer max-w-[205px] sm:max-w-none">
           <!-- Diisi oleh app.js -->
         </select>
-        <button onclick="openEditionConfigModal()" class="px-2.5 py-1 rounded-md bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-semibold transition flex items-center gap-1">
+        <button onclick="openEditionConfigModal()" class="hidden sm:flex px-2.5 py-1 rounded-md bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-semibold transition items-center gap-1">
           <i data-lucide="settings" class="w-3.5 h-3.5"></i>
-          <span>Ubah Identiti Edisi</span>
+          <span>Identiti</span>
         </button>
-        <button onclick="openSsoModal()" class="px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white font-medium transition flex items-center gap-1">
+        <button onclick="openSsoModal()" class="px-2 sm:px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white font-medium transition flex items-center gap-1">
           <i data-lucide="shield-check" class="w-3.5 h-3.5 text-amber-300"></i>
-          <span>Simulasi Google SSO</span>
+          <span class="hidden sm:inline">Simulasi SSO</span>
+        </button>
+        <button type="button" onclick="toggleProtoBar(true)" title="Lipat bar prototaip untuk ruang skrin lebih luas" class="px-2 py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white font-bold transition">
+          ▲
         </button>
       </div>
     </div>
+  </div>
+  <div id="proto-switcher-reopen" class="hidden bg-[#181B22] border-b border-white/10 text-center">
+    <button type="button" onclick="toggleProtoBar(false)" class="px-3 py-0.5 text-[11px] font-bold text-amber-300 hover:text-amber-200 transition">
+      ⚙ Buka Bar Penukar Peranan Demo (SSO) ▼
+    </button>
   </div>
 
   <!-- HEADER & NAVIGASI UTAMA PORTAL (SIMULASI GOOGLE SITES + GAS ROUTER) -->
   <header class="kalumpang-pattern-dark text-white sticky top-[5px] z-40 shadow-lg border-b border-amber-400/20">
     <div class="max-w-7xl mx-auto px-4">
       <!-- Baris Atas: Logo, Tajuk & Pintasan LED -->
-      <div class="py-3.5 flex items-center justify-between gap-4 border-b border-white/10">
-        <button onclick="navigate('utama')" class="flex items-center gap-3 text-left group">
-          <div id="header-kalumpang-logo" class="w-11 h-11 rounded-xl bg-white/5 border border-amber-400/35 flex items-center justify-center shadow-inner group-hover:border-amber-300 transition"></div>
-          <div id="header-brand-text">
+      <div class="py-3 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4 border-b border-white/10">
+        <button onclick="navigate('utama')" class="flex items-center gap-2 sm:gap-3 text-left group min-w-0 flex-1">
+          <div id="header-kalumpang-logo" class="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-white/5 border border-amber-400/35 flex items-center justify-center shadow-inner group-hover:border-amber-300 transition shrink-0"></div>
+          <div id="header-brand-text" class="min-w-0">
             <!-- Diisi secara dinamik oleh renderChrome() daripada Config Edisi -->
           </div>
         </button>
 
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <!-- Balloon Notifikasi Tindakan (Ketua Juri, Ketua Urusetia & Super Admin sahaja) -->
-          <button id="header-action-balloon" onclick="openRoleActionDashboard()" class="hidden relative px-3 py-2 rounded-lg bg-red-600/25 hover:bg-red-600/40 border border-red-400/70 text-white font-bold text-xs transition flex items-center gap-2">
+          <button id="header-action-balloon" onclick="openRoleActionDashboard()" class="hidden relative px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-red-600/25 hover:bg-red-600/40 border border-red-400/70 text-white font-bold text-xs transition flex items-center gap-1.5 sm:gap-2 shrink-0">
             <!-- Diisi secara dinamik oleh renderChrome() -->
           </button>
 
           <!-- Butang Skrin Penuh LED Dewan Besar (hanya dipaparkan untuk Super Admin sahaja) -->
-          <button id="header-led-btn" onclick="openLedMode()" class="hidden px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] font-bold text-xs sm:text-sm shadow-md shadow-amber-500/20 transition flex items-center gap-2">
-            <span class="live-dot"></span>
-            <i data-lucide="monitor" class="w-4 h-4"></i>
+          <button id="header-led-btn" onclick="openLedMode()" class="hidden px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] font-bold text-xs sm:text-sm shadow-md shadow-amber-500/20 transition flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span class="live-dot hidden sm:inline-block"></span>
+            <i data-lucide="monitor" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
             <span class="hidden sm:inline">Mod LED Dewan Besar</span>
-            <span class="sm:hidden">LED</span>
+            <span class="sm:hidden text-[11px]">LED</span>
           </button>
 
-          <!-- Badge Pengguna SSO -->
+          <!-- Badge Pengguna SSO (Desktop) -->
           <div id="header-user-pill" class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs">
             <!-- Diisi oleh app.js -->
           </div>
+
+          <!-- Butang Akaun / Log Masuk SSO Khas Mobile (< md) -->
+          <button id="header-mobile-user-btn" type="button" onclick="openSsoModal()" class="flex md:hidden items-center gap-1 px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-amber-400/45 text-amber-300 text-[11px] font-bold shrink-0 transition">
+            <!-- Diisi oleh app.js -->
+          </button>
         </div>
       </div>
 
-      <!-- Baris Bawah: Navigasi 7 Modul Teras -->
-      <nav id="main-nav" class="py-2 flex items-center gap-1.5 overflow-x-auto" aria-label="Navigasi Utama Modul Kolokium">
+      <!-- Baris Bawah: Navigasi Desktop (di Mobile diganti dengan Bottom Navigation Bar mesra ibu jari) -->
+      <nav id="main-nav" class="hidden md:flex py-2 items-center gap-1.5 overflow-x-auto" aria-label="Navigasi Utama Modul Kolokium">
         <!-- Diisi oleh app.js -->
       </nav>
     </div>
   </header>
 
   <!-- KANDUNGAN UTAMA DINAMIK -->
-  <main id="app-view" class="flex-1 max-w-7xl w-full mx-auto px-4 py-6 sm:py-8">
+  <main id="app-view" class="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-4 py-5 sm:py-8 pb-24 md:pb-8">
     <!-- Dirender oleh app.js -->
   </main>
 
   <!-- FOOTER RASMI BERIDENTITI PERAK -->
-  <footer class="kalumpang-pattern-dark text-slate-300 border-t border-amber-400/25 mt-12">
+  <footer class="kalumpang-pattern-dark text-slate-300 border-t border-amber-400/25 mt-8 md:mt-12 pb-20 md:pb-0">
     <div class="perak-tristripe"></div>
     <div class="max-w-7xl mx-auto px-4 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
       <div class="flex items-center gap-3">
@@ -149,9 +162,9 @@
   <!-- ======================================================================
        WIDGET TERAPUNG CHATBOT KOLOKIUM (MODUL 7 - GEMINI API)
        ====================================================================== -->
-  <div id="chatbot-widget-root" class="fixed bottom-5 right-5 z-50 flex flex-col items-end">
+  <div id="chatbot-widget-root" class="fixed bottom-[76px] right-3 md:bottom-5 md:right-5 z-40 flex flex-col items-end">
     <!-- Panel Chat Terapung -->
-    <div id="chatbot-drawer" class="hidden chatbot-panel w-[350px] sm:w-[395px] max-w-[calc(100vw-2rem)] h-[520px] max-h-[78vh] bg-white rounded-2xl border border-[#D9D4C7] overflow-hidden flex flex-col mb-3">
+    <div id="chatbot-drawer" class="hidden chatbot-panel w-[350px] sm:w-[395px] max-w-[calc(100vw-1.5rem)] h-[520px] max-h-[72vh] bg-white rounded-2xl border border-[#D9D4C7] overflow-hidden flex flex-col mb-3">
       <div class="perak-tristripe"></div>
       <div class="kalumpang-pattern-dark text-white px-4 py-3 flex items-center justify-between">
         <div class="flex items-center gap-2.5">
@@ -195,25 +208,30 @@
       </form>
     </div>
 
-    <!-- Butang Terapung ChatBot -->
-    <button id="chatbot-fab" onclick="toggleChatbotDrawer()" class="group flex items-center gap-2.5 px-4 py-3 rounded-full bg-[#111318] hover:bg-neutral-800 text-white border-2 border-amber-400 shadow-xl shadow-black/25 transition-all hover:scale-105">
+    <!-- Butang Terapung ChatBot (Kompak bulat di Mobile, pil penuh di Desktop) -->
+    <button id="chatbot-fab" onclick="toggleChatbotDrawer()" aria-label="Buka ChatBot Kolokium" class="relative group flex items-center justify-center md:gap-2.5 w-12 h-12 md:w-auto md:h-auto md:px-4 md:py-3 rounded-full bg-[#111318] hover:bg-neutral-800 text-white border-2 border-amber-400 shadow-xl shadow-black/25 transition-all hover:scale-105">
       <span id="fab-kalumpang-icon" class="flex items-center"></span>
-      <span class="font-heading font-bold text-sm">Tanya ChatBot</span>
-      <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping absolute top-2 right-2"></span>
+      <span class="hidden md:inline font-heading font-bold text-sm">Tanya ChatBot</span>
+      <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping absolute top-1.5 right-1.5"></span>
     </button>
   </div>
 
+  <!-- BAR NAVIGASI BAWAH KHAS MOBILE (< md · MESRA IBU JARI MENGIKUT PERANAN) -->
+  <nav id="mobile-bottom-nav" aria-label="Navigasi Pantas Mobile" class="md:hidden fixed bottom-0 inset-x-0 z-50 bg-[#111318]/95 backdrop-blur-md border-t border-amber-400/35 px-1.5 py-1.5 shadow-[0_-6px_24px_rgba(0,0,0,0.28)]">
+    <!-- Diisi oleh app.js -->
+  </nav>
+
   <!-- ======================================================================
-       MODAL UNIVERSAL (SSO, SLIP QR PENDAFTARAN, PREVIEW REPOSITARI, BERITA)
+       MODAL UNIVERSAL (BOTTOM SHEET DI MOBILE, DIALOG TENGAH DI DESKTOP)
        ====================================================================== -->
-  <div id="app-modal" class="fixed inset-0 z-[90] hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-    <div id="app-modal-content" class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-[#E5E2DA] overflow-hidden">
+  <div id="app-modal" class="fixed inset-0 z-[90] hidden items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-sm">
+    <div id="app-modal-content" class="bg-white rounded-t-2xl sm:rounded-2xl max-w-2xl w-full max-h-[94vh] sm:max-h-[90vh] overflow-y-auto shadow-2xl border border-[#E5E2DA] overflow-hidden">
       <!-- Diisi oleh app.js -->
     </div>
   </div>
 
-  <!-- TOAST NOTIFICATION (Penjuru kiri bawah supaya tidak bertindih dengan Header atau ChatBot) -->
-  <div id="toast-box" class="fixed bottom-5 left-5 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+  <!-- TOAST NOTIFICATION (Atas-tengah di Mobile, kiri-bawah di Desktop — tiada pertindihan!) -->
+  <div id="toast-box" class="fixed top-3 left-1/2 -translate-x-1/2 md:top-auto md:bottom-5 md:left-5 md:translate-x-0 z-[100] flex flex-col gap-2 pointer-events-none w-[calc(100vw-1.5rem)] max-w-sm items-center md:items-start"></div>
 
   <!-- DOKUMEN CETAKAN RASMI SKRIP MC (HANYA KELIHATAN SEMASA CETAK A4) -->
   <div id="print-mc-sheet" class="hidden"></div>

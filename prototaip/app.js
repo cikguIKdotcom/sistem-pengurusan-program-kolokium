@@ -12,13 +12,30 @@ const ui = {
   ledModeOpen: false,
   chatbotDrawerOpen: false,
 
-  // Laman Utama (Marquee & Direktori Peserta Berdaftar)
+  // Laman Utama (Marquee, Tab Pintar & Direktori Peserta Berdaftar)
   homePesertaKat: 'ALL',
   homePesertaQuery: '',
   homeMarqueePaused: false,
+  homeShowcaseTab: 'peserta', // 'peserta' | 'finalis' | 'taburan'
+  homePesertaShowAll: false,
+  protoBarCollapsed: false,
 
   // Modul 1: Pendaftaran & Portal Peserta
   daftarTab: 'borang',
+  daftarStep: 1, // 1..4 Multi-Step Wizard
+  daftarDraft: {
+    tajuk: '',
+    butiran_led: '',
+    abstrak: '',
+    nama: '',
+    email: '',
+    tel: '',
+    org: '',
+    akses_repo: 'AWAM',
+    ahli_rows: [{ nama: '', email: '', gambar_url: '' }]
+  },
+  daftarDraftSavedAt: '',
+  esijilEmailQuery: '',
   daftarKategori: 'CAT_IN',
   daftarAhliCount: 1,
   daftarPhotoDataUrl: '',
@@ -37,6 +54,8 @@ const ui = {
   // Modul 2: Penjurian (Juri & Ketua Juri + Popup + Offline Auto-Sync)
   juriTab: 'nilai', // 'nilai' | 'progress'
   juriPusingan: 'AWAL', // 'AWAL' | 'AKHIR'
+  juriFilterStatus: 'ALL', // 'ALL' | 'BELUM' | 'HADIR' | 'SELESAI'
+  juriSearchQuery: '',
   juriSelectedPesertaId: 'KOL27-IN-001',
   juriModalOpen: false,
   juriModalShowAbstract: false,
@@ -53,9 +72,12 @@ const ui = {
   juriLastSavedAt: '',
   juriLastSyncedAt: '',
   adminFilterKategori: 'CAT_KT',
+  stageTimers: {}, // { V6: { mode: 'BENTANG'|'QA', totalSec: 600, remainingSec: 600, running: false } }
+  adminPreFlightOpen: true,
 
   // Modul 3: Live Kolokium (YouTube Live Unlisted + Popup Kehadiran Satu Malaysia)
   liveFocusedVenueId: null,
+  liveMobileSelectedVenueId: 'V6',
   checkedInVenues: {}, // { V6: true, ... }
   visitorProfile: {
     visitor_id: '',
@@ -716,15 +738,50 @@ function initApp() {
     if (e.target.id === 'app-modal') closeModal();
   });
 
+  loadDaftarDraft();
   renderChrome();
   renderCurrentPage();
   renderChatMessages();
   startLedClock();
 
+  // PAKEJ B: Deep Linking QR Venue (?venue=V1..V6) & Tab Pintas (?tab=esijil|finalis|semak|borang)
+  applyUrlDeepLinks();
+
   // Jika ada rekod luar talian tertinggal daripada sesi terdahulu dan peranti kini online -> auto-sync!
   if (!isJuriOffline() && ui.juriPendingSync.length > 0) {
     setTimeout(() => triggerJuriAutoSync(true), 650);
   }
+}
+
+function applyUrlDeepLinks() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const venueParam = (params.get('venue') || '').trim().toUpperCase();
+    const tabParam = (params.get('tab') || '').trim().toLowerCase();
+    if (venueParam && getVenue(venueParam)) {
+      ui.currentPage = 'live';
+      ui.liveMobileSelectedVenueId = venueParam;
+      renderChrome();
+      renderCurrentPage();
+      setTimeout(() => requestEnterVenue(venueParam), 220);
+      return;
+    }
+    if (['borang', 'semak', 'finalis', 'esijil'].includes(tabParam)) {
+      ui.currentPage = 'daftar';
+      ui.daftarTab = tabParam;
+      renderChrome();
+      renderCurrentPage();
+    }
+  } catch (e) {}
+}
+
+function copyVenueDeepLink(venueId) {
+  const v = getVenue(venueId);
+  if (!v) return;
+  const base = `${window.location.origin}${window.location.pathname}`;
+  const link = `${base}?venue=${encodeURIComponent(v.venue_id)}`;
+  if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {});
+  showToast(`🔗 Pautan QR terus ke ${v.kod} disalin: ?venue=${v.venue_id}`);
 }
 
 // ==========================================================================
@@ -865,8 +922,8 @@ function renderChrome() {
           ? (count ? 'Sedia Cetak MC' : 'Semua Dicetak MC')
           : (count ? 'Tindakan Keputusan' : 'Keputusan Selesai');
       balloonBtn.className = count > 0
-        ? 'relative px-3 py-2 rounded-lg bg-red-600/25 hover:bg-red-600/40 border border-red-400/75 text-white font-bold text-xs transition flex items-center gap-2 shadow-md'
-        : 'relative px-3 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 font-bold text-xs transition flex items-center gap-2';
+        ? 'relative px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-red-600/25 hover:bg-red-600/40 border border-red-400/75 text-white font-bold text-xs transition flex items-center gap-1.5 sm:gap-2 shadow-md shrink-0'
+        : 'relative px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 font-bold text-xs transition flex items-center gap-1.5 sm:gap-2 shrink-0';
       balloonBtn.innerHTML = `
         <i data-lucide="bell-ring" class="w-4 h-4 ${count > 0 ? 'text-amber-300' : 'text-emerald-300'}"></i>
         <span class="hidden sm:inline">${label}</span>
@@ -897,6 +954,28 @@ function renderChrome() {
          <button onclick="openSsoModal()" class="ml-1 text-amber-300 hover:underline font-semibold">Log Masuk Staf / Juri</button>`;
   }
 
+  const mobUserBtn = document.getElementById('header-mobile-user-btn');
+  if (mobUserBtn) {
+    const shortRoleMap = {
+      SUPER_ADMIN: 'Admin',
+      KETUA_URUSETIA: 'K. Urusetia',
+      KETUA_JURI: 'K. Juri',
+      JURI: 'Juri',
+      URUSETIA_VENUE: 'U. Venue',
+      PUBLISITI: 'Publisiti',
+      PESERTA_KETUA: 'Peserta',
+      PESERTA_AHLI: 'Ahli'
+    };
+    const mobRoleLabel = shortRoleMap[role] || role.replace('_', ' ');
+    mobUserBtn.innerHTML = isLogged
+      ? `<span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+         <span class="max-w-[64px] truncate text-white">${esc(mobRoleLabel)}</span>`
+      : `<i data-lucide="log-in" class="w-3.5 h-3.5"></i>
+         <span>Log Masuk</span>`;
+  }
+
+  renderMobileBottomNav(role);
+
   const nav = document.getElementById('main-nav');
   if (nav) {
     const items = getNavItemsForRole(role);
@@ -926,6 +1005,142 @@ function renderChrome() {
   }
 
   refreshIcons();
+}
+
+function toggleProtoBar(collapse) {
+  ui.protoBarCollapsed = Boolean(collapse);
+  document.getElementById('proto-switcher-bar')?.classList.toggle('hidden', ui.protoBarCollapsed);
+  document.getElementById('proto-switcher-reopen')?.classList.toggle('hidden', !ui.protoBarCollapsed);
+}
+
+function getMobileBottomNavItems(role) {
+  switch (role) {
+    case 'PESERTA_KETUA':
+    case 'PESERTA_AHLI': {
+      const items = [
+        { id: 'peserta_profil', label: 'Profil', icon: 'user-check', active: ui.currentPage === 'portal_peserta' && ui.pesertaPortalTab === 'profil', onClick: "navigate('peserta_profil')" }
+      ];
+      if (isPesertaFinalist(getCurrentLoggedPeserta())) {
+        items.push({ id: 'peserta_slip', label: 'Slip QR', icon: 'qr-code', active: ui.currentPage === 'portal_peserta' && ui.pesertaPortalTab === 'slip', onClick: "navigate('peserta_slip')" });
+      }
+      items.push({ id: 'logout', label: 'Log Keluar', icon: 'log-out', active: false, onClick: "switchSsoProfile('guest')" });
+      return items;
+    }
+    case 'JURI':
+      return [
+        { id: 'penjurian', label: 'Pemarkahan', icon: 'award', active: ui.currentPage === 'penjurian', onClick: "navigate('penjurian')" },
+        { id: 'sso', label: 'Tukar Akaun', icon: 'shield-check', active: false, onClick: 'openSsoModal()' },
+        { id: 'logout', label: 'Log Keluar', icon: 'log-out', active: false, onClick: "switchSsoProfile('guest')" }
+      ];
+    case 'KETUA_JURI':
+      return [
+        { id: 'penjurian_tindakan', label: 'Tindakan', icon: 'bell-ring', badge: getKetuaJuriPendingApprovalCount(), active: isNavItemActive('penjurian_tindakan'), onClick: "navigate('penjurian_tindakan')" },
+        { id: 'penjurian_progress', label: 'Kemajuan', icon: 'bar-chart-3', active: isNavItemActive('penjurian_progress'), onClick: "navigate('penjurian_progress')" },
+        { id: 'penjurian_nilai', label: 'Nilai Saya', icon: 'award', active: isNavItemActive('penjurian_nilai'), onClick: "navigate('penjurian_nilai')" },
+        { id: 'logout', label: 'Keluar', icon: 'log-out', active: false, onClick: "switchSsoProfile('guest')" }
+      ];
+    case 'KETUA_URUSETIA':
+      return [
+        { id: 'ku_tindakan', label: 'Tindakan', icon: 'bell-ring', badge: getKetuaUrusetiaPendingMcCount(), active: isNavItemActive('ku_tindakan'), onClick: "navigate('ku_tindakan')" },
+        { id: 'ku_stats', label: 'Statistik', icon: 'pie-chart', active: isNavItemActive('ku_stats'), onClick: "navigate('ku_stats')" },
+        { id: 'ku_peserta', label: 'Peserta', icon: 'clipboard-list', active: isNavItemActive('ku_peserta'), onClick: "navigate('ku_peserta')" },
+        { id: 'ku_keputusan', label: 'Keputusan', icon: 'trophy', active: isNavItemActive('ku_keputusan'), onClick: "navigate('ku_keputusan')" }
+      ];
+    case 'URUSETIA_VENUE':
+      return [
+        { id: 'u_live', label: 'Live/LED', icon: 'video', active: ui.urusetiaTab === 'live', onClick: "ui.urusetiaTab='live'; renderChrome(); renderCurrentPage();" },
+        { id: 'u_atur', label: 'Aturcara', icon: 'list-checks', active: ui.urusetiaTab === 'aturcara', onClick: "ui.urusetiaTab='aturcara'; renderChrome(); renderCurrentPage();" },
+        { id: 'u_pemb', label: 'Pembentang', icon: 'users', active: ui.urusetiaTab === 'pembentang', onClick: "ui.urusetiaTab='pembentang'; renderChrome(); renderCurrentPage();" },
+        { id: 'u_fin', label: 'Finalis', icon: 'badge-check', active: ui.urusetiaTab === 'finalis', onClick: "ui.urusetiaTab='finalis'; renderChrome(); renderCurrentPage();" },
+        { id: 'u_hadir', label: 'Hadir', icon: 'clipboard-check', active: ui.urusetiaTab === 'kehadiran', onClick: "ui.urusetiaTab='kehadiran'; renderChrome(); renderCurrentPage();" }
+      ];
+    case 'PUBLISITI':
+      return [
+        { id: 'news_cms', label: 'CMS Berita', icon: 'pen-square', active: isNavItemActive('news_cms'), onClick: "navigate('news_cms')" },
+        { id: 'news_portal', label: 'Berita Terbit', icon: 'newspaper', active: isNavItemActive('news_portal'), onClick: "navigate('news_portal')" },
+        { id: 'logout', label: 'Log Keluar', icon: 'log-out', active: false, onClick: "switchSsoProfile('guest')" }
+      ];
+    case 'SUPER_ADMIN':
+      return [
+        { id: 'admin_users', label: 'Staf/Juri', icon: 'users', active: isNavItemActive('admin_users'), onClick: "navigate('admin_users')" },
+        { id: 'admin_venues', label: 'Venue', icon: 'building-2', active: isNavItemActive('admin_venues'), onClick: "navigate('admin_venues')" },
+        { id: 'admin_urusetia', label: 'Daftar', icon: 'clipboard-list', active: isNavItemActive('admin_urusetia'), onClick: "navigate('admin_urusetia')" },
+        { id: 'admin_moderasi', label: 'Keputusan', icon: 'trophy', badge: getKetuaJuriPendingApprovalCount() + getKetuaUrusetiaPendingMcCount(), active: isNavItemActive('admin_moderasi'), onClick: "navigate('admin_moderasi')" },
+        { id: 'more', label: 'Lagi', icon: 'menu', active: isNavItemActive('admin_operasi') || isNavItemActive('admin_news') || isNavItemActive('admin_edisi'), onClick: 'openMobileMoreMenu()' }
+      ];
+    default: // AWAM
+      return [
+        { id: 'utama', label: 'Utama', icon: 'home', active: isNavItemActive('utama'), onClick: "navigate('utama')" },
+        { id: 'daftar', label: 'Daftar', icon: 'file-plus-2', active: isNavItemActive('daftar'), onClick: "navigate('daftar')" },
+        { id: 'live', label: 'Live', icon: 'video', liveDot: true, active: isNavItemActive('live'), onClick: "navigate('live')" },
+        { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard', active: isNavItemActive('dashboard'), onClick: "navigate('dashboard')" },
+        { id: 'more', label: 'Lagi', icon: 'menu', active: isNavItemActive('repositari') || isNavItemActive('news') || isNavItemActive('chatbot'), onClick: 'openMobileMoreMenu()' }
+      ];
+  }
+}
+
+function renderMobileBottomNav(role) {
+  const el = document.getElementById('mobile-bottom-nav');
+  if (!el) return;
+  const items = getMobileBottomNavItems(role);
+  const cols = items.length === 5 ? 'grid-cols-5' : items.length === 4 ? 'grid-cols-4' : items.length === 3 ? 'grid-cols-3' : 'grid-cols-2';
+  el.innerHTML = `
+    <div class="grid ${cols} gap-1 max-w-lg mx-auto">
+      ${items.map(it => `
+        <button type="button" onclick="${it.onClick}" class="mobile-nav-btn ${it.active ? 'active' : ''}">
+          <i data-lucide="${it.icon}" class="w-4 h-4"></i>
+          <span class="truncate max-w-full px-0.5">${esc(it.label)}</span>
+          ${it.liveDot ? `<span class="live-dot absolute top-1.5 right-3"></span>` : ''}
+          ${it.badge > 0 ? `<span class="balloon-badge absolute top-0.5 right-2 !min-w-[16px] !h-[16px] !text-[9px]">${it.badge}</span>` : ''}
+        </button>
+      `).join('')}
+    </div>`;
+}
+
+function openMobileMoreMenu() {
+  const role = getPrimaryRole();
+  const isAdmin = role === 'SUPER_ADMIN';
+  const links = isAdmin
+    ? [
+        { label: 'Operasi Venue (V1–V6)', desc: 'YouTube Live, aturcara, pembentang & finalis hadir', icon: 'radio', action: "closeModal(); navigate('admin_operasi');" },
+        { label: 'News & Publisiti', desc: 'Terbit, sunting berita & kawalan LED Ticker', icon: 'newspaper', action: "closeModal(); navigate('admin_news');" },
+        { label: 'Edisi, Data, Backup & Reset', desc: 'Export/Import JSON, Jana Tahun Baharu & Reset', icon: 'settings', action: "closeModal(); navigate('admin_edisi');" },
+        { label: 'Mod LED Dewan Besar', desc: 'Lancar paparan skrin penuh dewan', icon: 'monitor', action: 'closeModal(); openLedMode();' },
+        { label: 'Log Keluar ke Portal Awam', desc: 'Tamat sesi Super Admin', icon: 'log-out', action: "closeModal(); switchSsoProfile('guest');" }
+      ]
+    : [
+        { label: 'Repositari Lintas Tahun', desc: 'Arkib kertas kerja & inovasi pendidikan', icon: 'library', action: "closeModal(); navigate('repositari');" },
+        { label: 'News Harian Kolokium', desc: 'Berita rasmi & pengumuman Unit Publisiti', icon: 'newspaper', action: "closeModal(); navigate('news');" },
+        { label: 'ChatBot Kolokium (Gemini AI)', desc: 'Soal jawab Kertas Konsep & hubungi pegawai', icon: 'bot', action: "closeModal(); navigate('chatbot');" },
+        { label: 'Daftar Kehadiran Finalis', desc: 'Lapor diri hari kejadian Pusingan Akhir', icon: 'badge-check', action: "closeModal(); ui.daftarTab='finalis'; navigate('daftar');" },
+        { label: 'Semak & Muat Turun e-Sijil Kehadiran', desc: 'Jana e-Sijil kehadiran A4 PDF mengikut e-mel', icon: 'award', action: "closeModal(); ui.daftarTab='esijil'; navigate('daftar');" },
+        { label: 'Log Masuk Google SSO', desc: 'Peserta, Juri, Urusetia, Publisiti & Admin', icon: 'shield-check', action: 'openSsoModal();' }
+      ];
+
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="kalumpang-pattern-dark text-white px-5 py-4 flex items-center justify-between">
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Menu Pantas Mobile</div>
+        <h3 class="font-heading font-extrabold text-base">${isAdmin ? 'Modul Tambahan Super Admin' : 'Menu Portal Awam &amp; SSO'}</h3>
+      </div>
+      <button type="button" onclick="closeModal()" class="p-1 text-slate-300 hover:text-white">✕</button>
+    </div>
+    <div class="p-4 space-y-2">
+      ${links.map(l => `
+        <button type="button" onclick="${l.action}" class="w-full p-3.5 rounded-xl bg-[#F8F7F4] hover:bg-amber-50 border border-[#E5E2DA] flex items-center gap-3 text-left transition">
+          <div class="w-10 h-10 rounded-xl bg-[#111318] text-amber-300 flex items-center justify-center shrink-0">
+            <i data-lucide="${l.icon}" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="font-heading font-bold text-sm text-[#111318]">${l.label}</div>
+            <div class="text-xs text-slate-500">${l.desc}</div>
+          </div>
+          <span class="text-[#A16207] font-extrabold">→</span>
+        </button>
+      `).join('')}
+    </div>
+  `, 'max-w-md');
 }
 
 function isNavItemActive(itemId) {
@@ -1159,9 +1374,11 @@ function toggleHomeMarquee() {
 
 function selectHomeCategoryCard(katId) {
   ui.homePesertaKat = katId;
+  ui.homeShowcaseTab = 'peserta';
+  ui.homePesertaShowAll = true;
   renderCurrentPage();
   setTimeout(() => {
-    document.getElementById('home-peserta-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById('home-showcase-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, 50);
 }
 
@@ -1179,11 +1396,15 @@ function getFilteredHomePeserta() {
 }
 
 function renderHomePesertaListHtml() {
-  const items = getFilteredHomePeserta();
-  if (!items.length) {
+  const allItems = getFilteredHomePeserta();
+  if (!allItems.length) {
     return `<div class="p-8 text-center text-xs text-slate-500">Tiada penyertaan berdaftar yang sepadan dengan carian atau penapis kategori ini.</div>`;
   }
-  return items.map((p, idx) => {
+  const hasActiveFilter = Boolean((ui.homePesertaQuery || '').trim()) || ui.homePesertaKat !== 'ALL';
+  const showAll = ui.homePesertaShowAll || hasActiveFilter || allItems.length <= 6;
+  const visibleItems = showAll ? allItems : allItems.slice(0, 6);
+
+  const rowsHtml = visibleItems.map((p, idx) => {
     const kat = getKategori(p.kategori_id);
     const vAwal = getVenue(p.venue_awal_id);
     const isFin = isPesertaFinalist(p);
@@ -1213,6 +1434,16 @@ function renderHomePesertaListHtml() {
         </button>
       </div>`;
   }).join('');
+
+  const toggleBar = !hasActiveFilter && allItems.length > 6
+    ? `<div class="p-3.5 bg-[#F8F7F4] text-center">
+         <button type="button" onclick="ui.homePesertaShowAll=!ui.homePesertaShowAll; updateHomePesertaListDom();" class="px-4 py-2 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold transition">
+           ${showAll ? '↑ Ringkaskan kepada 6 Peserta Terawal' : `↓ Lihat Semua ${allItems.length} Peserta Berdaftar (+${allItems.length - 6} lagi)`}
+         </button>
+       </div>`
+    : '';
+
+  return rowsHtml + toggleBar;
 }
 
 function updateHomePesertaListDom() {
@@ -1663,171 +1894,159 @@ function renderUtama() {
       </div>
     </section>
 
-    <!-- 5. PAPAN RASMI SENARAI FINALIS (DISELARASKAN PENGESAHAN KETUA JURI IKUT KATEGORI) -->
-    <section class="space-y-4">
-      <div class="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <span class="text-xs font-bold uppercase tracking-wider text-[#A16207]">Keputusan Rasmi Pusingan Awal · Pengesahan Ketua Juri</span>
-          <h3 class="font-heading text-xl sm:text-2xl font-extrabold text-[#111318]">★ Papan Rasmi Senarai Finalis Layak ke Pusingan Akhir</h3>
-        </div>
-        <button type="button" onclick="ui.daftarTab='finalis'; navigate('daftar');" class="text-xs font-bold text-[#111318] hover:text-[#A16207] flex items-center gap-1">
-          <span>Daftar Kehadiran Finalis</span>
-          <i data-lucide="chevron-right" class="w-4 h-4"></i>
-        </button>
-      </div>
-
-      ${activeKatsWithEntries.length ? `
-        <div class="grid lg:grid-cols-2 gap-5">
-          ${activeKatsWithEntries.map(k => {
-            const confirmed = isKategoriFinalisConfirmed(k.kategori_id);
-            const rec = state.pengesahanFinalisAwal?.[k.kategori_id];
-            const finalisList = confirmed ? activePeserta.filter(p => p.kategori_id === k.kategori_id && isPesertaFinalist(p)) : [];
-            const vAkhir = getVenue(k.venue_akhir_id || 'V6');
-            return `
-              <div class="academic-card overflow-hidden border-2 ${confirmed ? 'border-emerald-400/80' : 'border-amber-300'}">
-                <div class="px-5 py-3.5 ${confirmed ? 'bg-[#111318] text-white' : 'bg-amber-50 border-b border-amber-200 text-[#111318]'} flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div class="text-[10px] font-bold uppercase tracking-wider ${confirmed ? 'text-amber-300' : 'text-[#A16207]'}">
-                      ${confirmed ? `✔ Disahkan Ketua Juri · Rujukan ${esc(rec?.no_rujukan || '')}` : '⏳ Menunggu Pengesahan Rasmi Ketua Juri'}
-                    </div>
-                    <h4 class="font-heading font-extrabold text-sm sm:text-base">${esc(k.nama)} (Top-${k.kuota_finalis_top_k})</h4>
-                  </div>
-                  <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold ${confirmed ? 'bg-emerald-500 text-white' : 'bg-amber-200 text-amber-950'}">
-                    ${confirmed ? `${finalisList.length} Finalis Rasmi` : 'Belum Diumumkan'}
-                  </span>
-                </div>
-                <div class="p-4">
-                  ${confirmed && finalisList.length ? `
-                    <div class="divide-y divide-slate-100">
-                      ${finalisList.map((p, idx) => `
-                        <div onclick="openPublicPesertaModal('${p.peserta_id}')" class="py-3 first:pt-0 last:pb-0 flex items-start gap-3 cursor-pointer hover:bg-amber-50/40 rounded-lg px-2 transition">
-                          <span class="w-7 h-7 rounded-full bg-amber-400 text-[#111318] font-mono-code font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
-                          ${getAvatarHtml(p, 'w-10 h-10')}
-                          <div class="min-w-0 flex-1">
-                            <div class="flex flex-wrap items-center gap-1.5">
-                              <span class="font-mono-code text-[10px] font-bold text-[#A16207]">${esc(p.peserta_id)}</span>
-                              <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">${esc(vAkhir?.lokasi || 'Dewan Besar')}</span>
-                            </div>
-                            <div class="font-heading font-bold text-xs sm:text-sm text-[#111318] leading-snug line-clamp-1">${esc(p.tajuk)}</div>
-                            <div class="text-[11px] text-slate-600 truncate">${esc(p.nama_ketua)} · <span class="text-[#A16207] font-semibold">${esc(p.organisasi)}</span></div>
-                          </div>
-                        </div>
-                      `).join('')}
-                    </div>
-                  ` : `
-                    <div class="p-5 text-center space-y-1.5 bg-amber-50/50 rounded-xl border border-dashed border-amber-300">
-                      <div class="text-xl">⏳</div>
-                      <div class="font-heading font-extrabold text-xs text-[#111318]">Masih Belum Mendapat Keputusan Finalis</div>
-                      <p class="text-[11px] text-slate-600">Senarai rasmi Top-${k.kuota_finalis_top_k} bagi kategori <strong>${esc(k.nama)}</strong> hanya akan dipaparkan di sini selepas disahkan oleh Ketua Juri.</p>
-                    </div>
-                  `}
-                </div>
-              </div>`;
-          }).join('')}
-        </div>
-      ` : `
-        <div class="academic-card p-6 text-center text-xs text-slate-500">Belum ada senarai finalis yang diumumkan bagi edisi ini.</div>
-      `}
-    </section>
-
-    <!-- 6. DIREKTORI PENUH PESERTA BERDAFTAR + TABURAN NEGERI & DAERAH (SATU MALAYSIA) -->
-    <section id="home-peserta-section" class="grid lg:grid-cols-12 gap-6 items-start">
-      <!-- Kiri (8 kolum): Senarai Peserta Berdaftar + Carian & Penapis -->
-      <div class="lg:col-span-8 academic-card overflow-hidden">
+    <!-- 5. PANEL BERTAB PINTAR: SENARAI PESERTA · ★ FINALIS RASMI · 🇲🇾 TABURAN SATU MALAYSIA -->
+    ${(() => {
+      const confirmedFinalisTotal = activePeserta.filter(p => isPesertaFinalist(p)).length;
+      const scTab = ui.homeShowcaseTab || 'peserta';
+      return `
+      <section id="home-showcase-section" class="academic-card overflow-hidden border-2 border-[#E5E2DA]">
         <div class="perak-tristripe"></div>
-        <div class="px-5 py-4 bg-[#111318] text-white flex flex-wrap items-center justify-between gap-3">
+        <div class="px-4 sm:px-5 py-3.5 bg-[#111318] text-white flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Direktori Penyertaan Rasmi · Privasi Terjaga</div>
-            <h3 class="font-heading font-extrabold text-base">Senarai Peserta Yang Telah Mendaftar (${totalActive})</h3>
+            <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Direktori Penyertaan, Finalis &amp; Taburan Satu Malaysia</div>
+            <h3 class="font-heading font-extrabold text-base sm:text-lg">Papan Penyertaan Rasmi ${esc(ed.nama_program)} (${esc(ed.tahun)})</h3>
           </div>
-          <span id="home-peserta-filtered-count" class="px-3 py-1 rounded-full bg-amber-400 text-[#111318] font-mono-code font-extrabold text-xs">
-            ${getFilteredHomePeserta().length} Dipaparkan
-          </span>
-        </div>
-
-        <div class="p-4 bg-[#F8F7F4] border-b border-[#E5E2DA] space-y-3">
-          <div class="flex flex-wrap gap-1.5">
-            <button type="button" onclick="ui.homePesertaKat='ALL'; renderCurrentPage();" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${ui.homePesertaKat === 'ALL' ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">
-              Semua (${totalActive})
+          <div class="inline-flex flex-wrap rounded-xl bg-white/10 p-1 gap-1 border border-white/15">
+            <button type="button" onclick="ui.homeShowcaseTab='peserta'; renderCurrentPage();" class="px-3 py-2 rounded-lg text-xs font-extrabold transition ${scTab === 'peserta' ? 'bg-amber-400 text-[#111318] shadow' : 'text-slate-200 hover:bg-white/10'}">
+              📋 Senarai Peserta (${totalActive})
             </button>
-            ${state.kategori.map(k => {
-              const cnt = activePeserta.filter(p => p.kategori_id === k.kategori_id).length;
-              return `
-                <button type="button" onclick="ui.homePesertaKat='${k.kategori_id}'; renderCurrentPage();" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${ui.homePesertaKat === k.kategori_id ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">
-                  ${esc(k.nama)} (${cnt})
-                </button>`;
-            }).join('')}
+            <button type="button" onclick="ui.homeShowcaseTab='finalis'; renderCurrentPage();" class="px-3 py-2 rounded-lg text-xs font-extrabold transition ${scTab === 'finalis' ? 'bg-amber-400 text-[#111318] shadow' : 'text-slate-200 hover:bg-white/10'}">
+              ★ Finalis Rasmi (${confirmedFinalisTotal})
+            </button>
+            <button type="button" onclick="ui.homeShowcaseTab='taburan'; renderCurrentPage();" class="px-3 py-2 rounded-lg text-xs font-extrabold transition ${scTab === 'taburan' ? 'bg-amber-400 text-[#111318] shadow' : 'text-slate-200 hover:bg-white/10'}">
+              🇲🇾 Taburan (${negeriSorted.length} Negeri · ${daerahSorted.length} Daerah)
+            </button>
           </div>
-          <input id="home-peserta-search" type="search" value="${esc(ui.homePesertaQuery)}" oninput="ui.homePesertaQuery=this.value; updateHomePesertaListDom();"
-            placeholder="Cari tajuk kajian/inovasi, nama pembentang, sekolah, daerah atau negeri..."
-            class="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-[#111318]" />
         </div>
 
-        <div id="home-peserta-list" class="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
-          ${renderHomePesertaListHtml()}
-        </div>
-      </div>
-
-      <!-- Kanan (4 kolum): Taburan Penyertaan Satu Malaysia (Negeri & Daerah/PPD) -->
-      <div class="lg:col-span-4 space-y-4">
-        <div class="academic-card overflow-hidden">
-          <div class="px-5 py-3.5 bg-[#111318] text-white flex items-center justify-between gap-2">
-            <div>
-              <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Peta Penyertaan Satu Malaysia</div>
-              <h3 class="font-heading font-bold text-sm">Taburan Negeri &amp; Daerah / PPD</h3>
+        ${scTab === 'peserta' ? `
+          <div id="home-peserta-section">
+            <div class="p-4 bg-[#F8F7F4] border-b border-[#E5E2DA] space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-1.5">
+                  <button type="button" onclick="ui.homePesertaKat='ALL'; renderCurrentPage();" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${ui.homePesertaKat === 'ALL' ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">
+                    Semua (${totalActive})
+                  </button>
+                  ${state.kategori.map(k => {
+                    const cnt = activePeserta.filter(p => p.kategori_id === k.kategori_id).length;
+                    return `
+                      <button type="button" onclick="ui.homePesertaKat='${k.kategori_id}'; renderCurrentPage();" class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${ui.homePesertaKat === k.kategori_id ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">
+                        ${esc(k.nama)} (${cnt})
+                      </button>`;
+                  }).join('')}
+                </div>
+                <span id="home-peserta-filtered-count" class="px-3 py-1 rounded-full bg-[#111318] text-amber-300 font-mono-code font-extrabold text-xs">
+                  ${getFilteredHomePeserta().length} Dipaparkan
+                </span>
+              </div>
+              <input id="home-peserta-search" type="search" value="${esc(ui.homePesertaQuery)}" oninput="ui.homePesertaQuery=this.value; updateHomePesertaListDom();"
+                placeholder="Cari tajuk kajian/inovasi, nama pembentang, sekolah, daerah atau negeri..."
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-[#111318]" />
             </div>
-            <span class="font-mono-code text-xs text-amber-300 font-bold">${negeriSorted.length} Negeri</span>
+            <div id="home-peserta-list" class="divide-y divide-slate-100">
+              ${renderHomePesertaListHtml()}
+            </div>
           </div>
-
-          <div class="p-4 space-y-4 text-xs">
-            <!-- Mengikut Negeri -->
-            <div class="space-y-2">
-              <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#A16207]">Mengikut Negeri</div>
+        ` : scTab === 'finalis' ? `
+          <div class="p-4 sm:p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="text-slate-600">Hanya kategori yang <strong>telah disahkan oleh Ketua Juri</strong> memaparkan senarai finalis rasmi.</span>
+              <button type="button" onclick="ui.daftarTab='finalis'; navigate('daftar');" class="px-3.5 py-1.5 rounded-lg bg-[#111318] text-amber-300 font-extrabold text-xs">Daftar Kehadiran Finalis →</button>
+            </div>
+            ${activeKatsWithEntries.length ? `
+              <div class="grid lg:grid-cols-2 gap-4">
+                ${activeKatsWithEntries.map(k => {
+                  const confirmed = isKategoriFinalisConfirmed(k.kategori_id);
+                  const rec = state.pengesahanFinalisAwal?.[k.kategori_id];
+                  const finalisList = confirmed ? activePeserta.filter(p => p.kategori_id === k.kategori_id && isPesertaFinalist(p)) : [];
+                  const vAkhir = getVenue(k.venue_akhir_id || 'V6');
+                  return `
+                    <div class="rounded-2xl overflow-hidden border-2 ${confirmed ? 'border-emerald-400/80 bg-white' : 'border-amber-300 bg-white'}">
+                      <div class="px-4 py-3 ${confirmed ? 'bg-[#111318] text-white' : 'bg-amber-50 border-b border-amber-200 text-[#111318]'} flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div class="text-[10px] font-bold uppercase tracking-wider ${confirmed ? 'text-amber-300' : 'text-[#A16207]'}">
+                            ${confirmed ? `✔ Disahkan Ketua Juri · ${esc(rec?.no_rujukan || '')}` : '⏳ Menunggu Pengesahan Ketua Juri'}
+                          </div>
+                          <h4 class="font-heading font-extrabold text-sm">${esc(k.nama)} (Top-${k.kuota_finalis_top_k})</h4>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold ${confirmed ? 'bg-emerald-500 text-white' : 'bg-amber-200 text-amber-950'}">
+                          ${confirmed ? `${finalisList.length} Finalis Rasmi` : 'Belum Diumumkan'}
+                        </span>
+                      </div>
+                      <div class="p-4">
+                        ${confirmed && finalisList.length ? `
+                          <div class="divide-y divide-slate-100">
+                            ${finalisList.map((p, idx) => `
+                              <div onclick="openPublicPesertaModal('${p.peserta_id}')" class="py-3 first:pt-0 last:pb-0 flex items-start gap-3 cursor-pointer hover:bg-amber-50/40 rounded-lg px-2 transition">
+                                <span class="w-7 h-7 rounded-full bg-amber-400 text-[#111318] font-mono-code font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+                                ${getAvatarHtml(p, 'w-10 h-10')}
+                                <div class="min-w-0 flex-1">
+                                  <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="font-mono-code text-[10px] font-bold text-[#A16207]">${esc(p.peserta_id)}</span>
+                                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">${esc(vAkhir?.lokasi || 'Dewan Besar')}</span>
+                                  </div>
+                                  <div class="font-heading font-bold text-xs sm:text-sm text-[#111318] leading-snug line-clamp-1">${esc(p.tajuk)}</div>
+                                  <div class="text-[11px] text-slate-600 truncate">${esc(p.nama_ketua)} · <span class="text-[#A16207] font-semibold">${esc(p.organisasi)}</span></div>
+                                </div>
+                              </div>
+                            `).join('')}
+                          </div>
+                        ` : `
+                          <div class="p-5 text-center space-y-1.5 bg-amber-50/50 rounded-xl border border-dashed border-amber-300">
+                            <div class="text-xl">⏳</div>
+                            <div class="font-heading font-extrabold text-xs text-[#111318]">Masih Belum Mendapat Keputusan Finalis</div>
+                            <p class="text-[11px] text-slate-600">Senarai rasmi Top-${k.kuota_finalis_top_k} bagi kategori <strong>${esc(k.nama)}</strong> hanya akan dipaparkan selepas disahkan oleh Ketua Juri.</p>
+                          </div>
+                        `}
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>
+            ` : `<div class="p-6 text-center text-xs text-slate-500">Belum ada senarai finalis yang diumumkan bagi edisi ini.</div>`}
+          </div>
+        ` : `
+          <div class="p-5 grid md:grid-cols-2 gap-6 text-xs">
+            <div class="space-y-3">
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#A16207]">Taburan Mengikut Negeri (${negeriSorted.length} Negeri)</div>
               ${negeriSorted.length ? negeriSorted.map(([neg, cnt]) => {
                 const pct = totalActive ? Math.round((cnt / totalActive) * 100) : 0;
                 return `
                   <div class="space-y-1">
                     <div class="flex items-center justify-between font-bold text-[#111318]">
                       <span>${esc(neg)}</span>
-                      <span class="font-mono-code text-[#A16207]">${cnt} (${pct}%)</span>
+                      <span class="font-mono-code text-[#A16207]">${cnt} penyertaan (${pct}%)</span>
                     </div>
-                    <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div class="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
                       <div class="h-full rounded-full bg-[#111318]" style="width:${pct}%"></div>
                     </div>
                   </div>`;
               }).join('') : `<div class="text-slate-500">Tiada data negeri lagi.</div>`}
-            </div>
-
-            <!-- Mengikut Daerah / PPD -->
-            <div class="pt-3 border-t border-slate-200 space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#A16207]">Mengikut Daerah / PPD</span>
-                <span class="text-[10px] font-mono-code text-slate-500">${daerahSorted.length} Daerah</span>
+              <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                🇲🇾 Terbuka kepada seluruh Malaysia — data negeri &amp; daerah dikemaskini automatik sebaik peserta mendaftar melalui direktori KPM.
               </div>
-              ${daerahSorted.length ? daerahSorted.slice(0, 8).map(([dae, cnt]) => {
+            </div>
+            <div class="space-y-3">
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#A16207]">Taburan Mengikut Daerah / PPD (${daerahSorted.length} Daerah)</div>
+              ${daerahSorted.length ? daerahSorted.map(([dae, cnt]) => {
                 const pct = totalActive ? Math.round((cnt / totalActive) * 100) : 0;
                 return `
                   <div class="space-y-1">
-                    <div class="flex items-center justify-between text-[11px]">
+                    <div class="flex items-center justify-between text-xs">
                       <span class="font-semibold text-slate-800 truncate pr-2">${esc(dae)}</span>
-                      <span class="font-mono-code font-bold text-[#111318] shrink-0">${cnt}</span>
+                      <span class="font-mono-code font-bold text-[#111318] shrink-0">${cnt} (${pct}%)</span>
                     </div>
-                    <div class="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                    <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
                       <div class="h-full rounded-full bg-amber-400" style="width:${Math.max(8, pct)}%"></div>
                     </div>
                   </div>`;
               }).join('') : `<div class="text-slate-500">Tiada data daerah lagi.</div>`}
             </div>
-
-            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
-              🇲🇾 Terbuka kepada seluruh Malaysia — data negeri &amp; daerah dikemaskini automatik sebaik peserta mendaftar melalui direktori KPM.
-            </div>
           </div>
-        </div>
-      </div>
-    </section>
+        `}
+      </section>`;
+    })()}
 
-    <!-- 7. SUDUT MUAT TURUN DOKUMEN RASMI (KERTAS KONSEP, TEMPLAT & BUKU PROGRAM) -->
+    <!-- 6. SUDUT MUAT TURUN DOKUMEN RASMI (KERTAS KONSEP, TEMPLAT & BUKU PROGRAM) -->
     <section class="space-y-4">
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
@@ -1860,44 +2079,6 @@ function renderUtama() {
           </div>
         `).join('')}
       </div>
-    </section>
-
-    <!-- PEMISAH ORNAMEN BUNGA KALUMPANG -->
-    <div class="kalumpang-divider">
-      ${KALUMPANG_SVG(24, '#A16207')}
-      <span class="font-heading text-xs font-bold uppercase tracking-[0.2em] text-[#A16207]">Perkhidmatan Portal Awam</span>
-      ${KALUMPANG_SVG(24, '#A16207')}
-    </div>
-
-    <!-- 8. GRID AKSES PANTAS PORTAL AWAM -->
-    <section class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      ${[
-        { id: 'daftar', title: 'Borang Pendaftaran Peserta', desc: 'Daftar penyertaan mengikut kategori dinamik, muat naik bahan ke Drive & jana QR.', icon: 'file-plus-2', badge: 'Dibuka' },
-        { id: 'live', title: 'Live Kolokium (YouTube Live)', desc: 'Tonton semua 6 venue serentak (senyap) — klik venue, daftar hadir ringkas & dengar.', icon: 'video', badge: 'LIVE' },
-        { id: 'dashboard', title: 'Live Dashboard & Aturcara', desc: 'Semak foto & tajuk pembentang sedang berlangsung serta aturcara semasa setiap venue.', icon: 'layout-dashboard', badge: 'Real-Time' },
-        { id: 'repositari', title: 'Repositari Lintas Tahun', desc: 'Arkib kertas kerja & inovasi dengan kawalan akses terbuka awam dan terhad SSO.', icon: 'library', badge: '2026–2027' },
-        { id: 'news', title: 'News Harian Kolokium', desc: 'Liputan rasmi harian dan pengumuman terkini oleh Unit Publisiti.', icon: 'newspaper', badge: 'Terkini' },
-        { id: 'chatbot', title: 'ChatBot Kolokium (Gemini AI)', desc: 'Tanya soalan daripada Kertas Konsep atau sambung terus ke WhatsApp/E-mel pegawai.', icon: 'bot', badge: 'AI 24/7' }
-      ].map(m => `
-        <button onclick="navigate('${m.id}')" class="academic-card academic-card-hover p-5 text-left flex flex-col justify-between group">
-          <div>
-            <div class="flex items-center justify-between mb-3">
-              <div class="w-10 h-10 rounded-xl bg-[#111318] text-amber-300 flex items-center justify-center group-hover:bg-amber-400 group-hover:text-[#111318] transition">
-                <i data-lucide="${m.icon}" class="w-5 h-5"></i>
-              </div>
-              <span class="font-mono-code text-[11px] font-bold px-2.5 py-0.5 rounded-full ${m.badge === 'LIVE' ? 'bg-red-100 text-red-700' : 'bg-amber-50 text-amber-900 border border-amber-200'}">
-                ${m.badge}
-              </span>
-            </div>
-            <h3 class="font-heading font-bold text-base text-[#111318]">${m.title}</h3>
-            <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">${m.desc}</p>
-          </div>
-          <div class="mt-4 pt-3 border-t border-slate-100 text-xs font-bold text-[#111318] group-hover:text-[#A16207] flex items-center justify-between">
-            <span>Buka Halaman</span>
-            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
-          </div>
-        </button>
-      `).join('')}
     </section>
 
     <!-- KAD PINTAS LOG MASUK KHAS PERANAN (UNTUK JURI, KETUA JURI, URUSETIA, PUBLISITI, ADMIN) -->
@@ -2033,16 +2214,19 @@ function updateDaftarPhotoPreviewDom() {
 
 function onDaftarOrgCategoryChange(jenis) {
   ui.daftarJenisOrg = jenis;
+  ui.daftarDraft.org = '';
   ui.daftarOrgKod = '';
   ui.daftarOrgDaerah = '';
   ui.daftarOrgNegeri = '';
   const area = document.getElementById('daftar-org-dynamic');
   if (area) area.innerHTML = renderOrgAutocompleteBlock('f', ui.daftarJenisOrg, ui.daftarNegeriFilter, '', '', '', '');
+  persistDaftarDraft();
   refreshIcons();
 }
 
 function onDaftarNegeriFilterChange(negeri) {
   ui.daftarNegeriFilter = negeri;
+  persistDaftarDraft();
   onOrgSuggestInput('f', document.getElementById('f-org')?.value || '');
 }
 
@@ -2127,9 +2311,11 @@ function onSelectJpnOrg(prefix, namaJpn) {
   if (kodEl) kodEl.value = jpnObj ? `JPN ${jpnObj.negeri}` : '';
   if (dEl) dEl.value = '—';
   if (nEl) nEl.value = jpnObj ? jpnObj.negeri : '';
+  if (prefix === 'f') persistDaftarDraft();
 }
 
 function onOrgSuggestInput(prefix, query) {
+  if (prefix === 'f') persistDaftarDraft();
   const box = document.getElementById(`${prefix}-org-suggest`);
   if (!box) return;
   const jenis = document.getElementById(`${prefix}-jenis-org`)?.value || 'Guru / Warga Sekolah';
@@ -2167,6 +2353,137 @@ function selectOrgSuggestHit(prefix, idx) {
   if (dEl) dEl.value = hit.daerah || '';
   if (nEl) nEl.value = hit.negeri || '';
   if (box) box.classList.add('hidden');
+  if (prefix === 'f') persistDaftarDraft();
+}
+
+const DAFTAR_DRAFT_KEY = 'kolokium_perak_daftar_draft_v1';
+
+function loadDaftarDraft() {
+  try {
+    const raw = localStorage.getItem(DAFTAR_DRAFT_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved && typeof saved === 'object') {
+      ui.daftarDraft = Object.assign({
+        tajuk: '', butiran_led: '', abstrak: '', nama: '', email: '', tel: '', org: '', akses_repo: 'AWAM',
+        ahli_rows: [{ nama: '', email: '', gambar_url: '' }]
+      }, saved.daftarDraft || {});
+      if (saved.daftarKategori && state.kategori.some(k => k.kategori_id === saved.daftarKategori)) ui.daftarKategori = saved.daftarKategori;
+      if (saved.daftarJenisOrg) ui.daftarJenisOrg = saved.daftarJenisOrg;
+      if (saved.daftarNegeriFilter !== undefined) ui.daftarNegeriFilter = saved.daftarNegeriFilter;
+      if (saved.daftarOrgKod !== undefined) ui.daftarOrgKod = saved.daftarOrgKod;
+      if (saved.daftarOrgDaerah !== undefined) ui.daftarOrgDaerah = saved.daftarOrgDaerah;
+      if (saved.daftarOrgNegeri !== undefined) ui.daftarOrgNegeri = saved.daftarOrgNegeri;
+      if (saved.daftarPhotoDataUrl) ui.daftarPhotoDataUrl = saved.daftarPhotoDataUrl;
+      if (saved.daftarPhotoName) ui.daftarPhotoName = saved.daftarPhotoName;
+      if (saved.savedAt) ui.daftarDraftSavedAt = saved.savedAt;
+      if (Array.isArray(ui.daftarDraft.ahli_rows)) ui.daftarAhliCount = ui.daftarDraft.ahli_rows.length;
+    }
+  } catch (e) {}
+}
+
+function captureDaftarDraftFromDom() {
+  const val = id => document.getElementById(id)?.value;
+  if (val('f-tajuk') !== undefined) ui.daftarDraft.tajuk = val('f-tajuk');
+  if (val('f-butiran-led') !== undefined) ui.daftarDraft.butiran_led = val('f-butiran-led');
+  if (val('f-abstrak') !== undefined) ui.daftarDraft.abstrak = val('f-abstrak');
+  if (val('f-nama') !== undefined) ui.daftarDraft.nama = val('f-nama');
+  if (val('f-email') !== undefined) ui.daftarDraft.email = val('f-email');
+  if (val('f-tel') !== undefined) ui.daftarDraft.tel = val('f-tel');
+  if (val('f-org') !== undefined) ui.daftarDraft.org = val('f-org');
+  if (val('f-org-kod') !== undefined) ui.daftarOrgKod = val('f-org-kod');
+  if (val('f-org-daerah') !== undefined) ui.daftarOrgDaerah = val('f-org-daerah');
+  if (val('f-org-negeri') !== undefined) ui.daftarOrgNegeri = val('f-org-negeri');
+  if (val('f-jenis-org') !== undefined) ui.daftarJenisOrg = val('f-jenis-org');
+  if (val('f-akses-repo') !== undefined) ui.daftarDraft.akses_repo = val('f-akses-repo');
+
+  const rows = document.querySelectorAll('#ahli-container .ahli-row');
+  if (rows.length) {
+    ui.daftarDraft.ahli_rows = Array.from(rows).map(row => ({
+      nama: row.querySelector('input[name="ahli_nama"]')?.value || '',
+      email: row.querySelector('input[name="ahli_email"]')?.value || '',
+      gambar_url: row.querySelector('input[name="ahli_gambar"]')?.value || ''
+    }));
+  }
+}
+
+function persistDaftarDraft() {
+  captureDaftarDraftFromDom();
+  ui.daftarDraftSavedAt = formatNowTime();
+  try {
+    localStorage.setItem(DAFTAR_DRAFT_KEY, JSON.stringify({
+      daftarDraft: ui.daftarDraft,
+      daftarKategori: ui.daftarKategori,
+      daftarJenisOrg: ui.daftarJenisOrg,
+      daftarNegeriFilter: ui.daftarNegeriFilter,
+      daftarOrgKod: ui.daftarOrgKod,
+      daftarOrgDaerah: ui.daftarOrgDaerah,
+      daftarOrgNegeri: ui.daftarOrgNegeri,
+      daftarPhotoDataUrl: ui.daftarPhotoDataUrl,
+      daftarPhotoName: ui.daftarPhotoName,
+      savedAt: ui.daftarDraftSavedAt
+    }));
+  } catch (e) {}
+  const lbl = document.getElementById('daftar-draft-status');
+  if (lbl) lbl.textContent = `💾 Draf auto-disimpan ${ui.daftarDraftSavedAt}`;
+}
+
+function clearDaftarDraft(withToast = true) {
+  ui.daftarStep = 1;
+  ui.daftarDraft = {
+    tajuk: '', butiran_led: '', abstrak: '', nama: '', email: '', tel: '', org: '', akses_repo: 'AWAM',
+    ahli_rows: [{ nama: '', email: '', gambar_url: '' }]
+  };
+  ui.daftarPhotoDataUrl = '';
+  ui.daftarPhotoName = '';
+  ui.daftarOrgKod = '';
+  ui.daftarOrgDaerah = '';
+  ui.daftarOrgNegeri = '';
+  ui.daftarAhliCount = 1;
+  ui.daftarDraftSavedAt = '';
+  try { localStorage.removeItem(DAFTAR_DRAFT_KEY); } catch (e) {}
+  if (withToast) {
+    renderCurrentPage();
+    showToast('Draf borang pendaftaran telah dikosongkan.', 'warn');
+  }
+}
+
+function validateDaftarStep(stepNum) {
+  captureDaftarDraftFromDom();
+  const d = ui.daftarDraft;
+  if (stepNum === 1) {
+    if (!d.tajuk.trim()) { showToast('Sila isi Tajuk Penuh Pembentangan terlebih dahulu.', 'warn'); document.getElementById('f-tajuk')?.focus(); return false; }
+    if (!d.butiran_led.trim()) { showToast('Sila isi Sinopsis Ringkas untuk paparan LED.', 'warn'); document.getElementById('f-butiran-led')?.focus(); return false; }
+    if (!d.abstrak.trim()) { showToast('Sila isi Abstrak Penuh penyertaan anda.', 'warn'); document.getElementById('f-abstrak')?.focus(); return false; }
+  }
+  if (stepNum === 2) {
+    if (!ui.daftarPhotoDataUrl) {
+      const box = document.getElementById('reg-photo-card');
+      if (box) box.classList.add('border-red-500', 'ring-2', 'ring-red-400');
+      showToast('Gambar Rasmi Ketua Pembentang adalah WAJIB dimuat naik!', 'error');
+      return false;
+    }
+    if (!d.nama.trim()) { showToast('Sila isi Nama Penuh Ketua Pembentang.', 'warn'); document.getElementById('f-nama')?.focus(); return false; }
+    if (!d.email.trim() || !d.email.includes('@')) { showToast('Sila masukkan E-mel Google SSO yang sah.', 'warn'); document.getElementById('f-email')?.focus(); return false; }
+    if (!d.tel.trim()) { showToast('Sila isi No. Telefon / WhatsApp.', 'warn'); document.getElementById('f-tel')?.focus(); return false; }
+    if (!d.org.trim()) { showToast('Sila pilih atau taip Nama Sekolah / Organisasi.', 'warn'); document.getElementById('f-org')?.focus(); return false; }
+  }
+  return true;
+}
+
+function goDaftarStep(targetStep) {
+  const next = Math.max(1, Math.min(4, Number(targetStep) || 1));
+  if (next > ui.daftarStep) {
+    for (let s = ui.daftarStep; s < next; s++) {
+      if (!validateDaftarStep(s)) return;
+    }
+  } else {
+    captureDaftarDraftFromDom();
+  }
+  persistDaftarDraft();
+  ui.daftarStep = next;
+  renderCurrentPage();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function renderDaftar() {
@@ -2176,31 +2493,78 @@ function renderDaftar() {
   if (katMode.isIndividu) ui.daftarAhliCount = 0;
   else if (ui.daftarAhliCount > maxExtraAhli) ui.daftarAhliCount = maxExtraAhli;
 
+  const d = ui.daftarDraft || {};
+  const step = Math.max(1, Math.min(4, Number(ui.daftarStep) || 1));
+  const ahliRows = Array.isArray(d.ahli_rows) && d.ahli_rows.length
+    ? d.ahli_rows.slice(0, maxExtraAhli)
+    : Array.from({ length: Math.min(ui.daftarAhliCount, maxExtraAhli) }).map(() => ({ nama: '', email: '', gambar_url: '' }));
   const semakPeserta = ui.semakResultId ? getPeserta(ui.semakResultId.trim().toUpperCase()) : null;
+
+  const wizardSteps = [
+    { n: 1, title: 'Kategori & Tajuk', icon: 'file-text' },
+    { n: 2, title: 'Gambar, Profil & Ahli', icon: 'users' },
+    { n: 3, title: 'Bahan & Repositari', icon: 'upload-cloud' },
+    { n: 4, title: 'Pratonton & Pengakuan', icon: 'check-circle-2' }
+  ];
+
+  const filledAhliPreview = ahliRows.filter(a => (a.nama || a.email || '').trim());
 
   return `
   <div class="space-y-6 view-enter">
-    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
       <div>
-        <span class="text-xs font-bold uppercase tracking-wider text-[#A16207]">Pendaftaran Penyertaan · Wajib Gambar Rasmi &amp; Auto SSO Peserta</span>
-        <h2 class="font-heading text-2xl sm:text-3xl font-extrabold text-[#111318]">Borang Pendaftaran Peserta</h2>
-        <p class="text-sm text-slate-600 mt-1">Organisasi *auto-suggest* Satu Malaysia, wajib muat naik gambar rasmi, dan e-mel peserta terus diaktifkan untuk Google SSO Portal Peserta.</p>
+        <span class="text-xs font-bold uppercase tracking-wider text-[#A16207]">Pendaftaran Berpandu · Kehadiran Finalis · e-Sijil Kehadiran</span>
+        <h2 class="font-heading text-2xl sm:text-3xl font-extrabold text-[#111318]">Pendaftaran, Kehadiran &amp; e-Sijil</h2>
+        <p class="text-sm text-slate-600 mt-1">Borang 4 langkah dengan auto-simpan draf, semakan status, lapor diri finalis dan muat turun e-Sijil kehadiran Satu Malaysia.</p>
       </div>
       <div class="inline-flex flex-wrap rounded-xl bg-white p-1 border border-[#E5E2DA] shadow-sm gap-1">
-        <button onclick="ui.daftarTab='borang'; renderCurrentPage();" class="px-3.5 py-2 rounded-lg text-xs font-bold transition ${ui.daftarTab === 'borang' ? 'bg-[#111318] text-amber-300' : 'text-slate-600 hover:text-black'}">Borang Daftar Baharu</button>
-        <button onclick="ui.daftarTab='semak'; renderCurrentPage();" class="px-3.5 py-2 rounded-lg text-xs font-bold transition ${ui.daftarTab === 'semak' ? 'bg-[#111318] text-amber-300' : 'text-slate-600 hover:text-black'}">Semak Status</button>
-        <button onclick="ui.daftarTab='finalis'; renderCurrentPage();" class="px-3.5 py-2 rounded-lg text-xs font-bold transition ${ui.daftarTab === 'finalis' ? 'bg-[#111318] text-amber-300' : 'text-amber-900 bg-amber-50 hover:bg-amber-100'}">★ Kehadiran Finalis (Hari Kejadian)</button>
+        <button onclick="ui.daftarTab='borang'; renderCurrentPage();" class="px-3 py-2 rounded-lg text-xs font-bold transition ${ui.daftarTab === 'borang' ? 'bg-[#111318] text-amber-300' : 'text-slate-600 hover:text-black'}">1. Borang Daftar</button>
+        <button onclick="ui.daftarTab='semak'; renderCurrentPage();" class="px-3 py-2 rounded-lg text-xs font-bold transition ${ui.daftarTab === 'semak' ? 'bg-[#111318] text-amber-300' : 'text-slate-600 hover:text-black'}">2. Semak Status</button>
+        <button onclick="ui.daftarTab='finalis'; renderCurrentPage();" class="px-3 py-2 rounded-lg text-xs font-bold transition ${ui.daftarTab === 'finalis' ? 'bg-[#111318] text-amber-300' : 'text-amber-900 bg-amber-50 hover:bg-amber-100'}">★ Kehadiran Finalis</button>
+        <button onclick="ui.daftarTab='esijil'; renderCurrentPage();" class="px-3 py-2 rounded-lg text-xs font-bold transition ${ui.daftarTab === 'esijil' ? 'bg-[#111318] text-amber-300' : 'text-emerald-900 bg-emerald-50 hover:bg-emerald-100'}">🎓 e-Sijil Kehadiran</button>
       </div>
     </div>
 
     ${ui.daftarTab === 'borang' ? `
+      <!-- BAR KEMAJUAN WIZARD 4-LANGKAH + AUTO-SIMPAN DRAF -->
+      <div class="academic-card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full bg-[#111318] text-amber-300 font-mono-code font-extrabold text-[11px]">Langkah ${step} / 4</span>
+            <span id="daftar-draft-status" class="text-[11px] font-semibold text-emerald-700">
+              ${ui.daftarDraftSavedAt ? `💾 Draf auto-disimpan ${esc(ui.daftarDraftSavedAt)}` : '💾 Auto-simpan draf aktif (selamat jika putus internet)'}
+            </span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-mono-code px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-300">Tutup: ${esc(state.edisiAktif.tarikh_tutup_daftar)}</span>
+            <button type="button" onclick="clearDaftarDraft(true)" class="text-[11px] font-bold text-slate-500 hover:text-red-700 underline">↺ Kosongkan Draf</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${wizardSteps.map(ws => {
+            const isCur = step === ws.n;
+            const isDone = ws.n < step;
+            return `
+              <button type="button" onclick="goDaftarStep(${ws.n})" class="p-2.5 rounded-xl border-2 text-left transition flex items-center gap-2.5 ${isCur ? 'border-[#111318] bg-amber-50 shadow-sm' : isDone ? 'border-emerald-300 bg-emerald-50/50' : 'border-slate-200 bg-white hover:border-amber-300'}">
+                <span class="w-7 h-7 rounded-full font-mono-code font-extrabold text-xs flex items-center justify-center shrink-0 ${isCur ? 'bg-[#111318] text-amber-300' : isDone ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}">
+                  ${isDone ? '✔' : ws.n}
+                </span>
+                <div class="min-w-0">
+                  <div class="text-[10px] font-bold uppercase tracking-wider ${isCur ? 'text-[#A16207]' : 'text-slate-500'}">Langkah ${ws.n}</div>
+                  <div class="font-heading font-bold text-xs text-[#111318] truncate">${ws.title}</div>
+                </div>
+              </button>`;
+          }).join('')}
+        </div>
+      </div>
+
       <form onsubmit="handleDaftarSubmit(event)" class="grid lg:grid-cols-12 gap-6">
         <div class="lg:col-span-8 space-y-5">
-          <!-- BAHAGIAN 1: KATEGORI & TAJUK -->
-          <div class="academic-card p-5 sm:p-6 space-y-4">
+          <!-- LANGKAH 1: KATEGORI & TAJUK -->
+          <div class="academic-card p-5 sm:p-6 space-y-4 ${step === 1 ? '' : 'hidden'}">
             <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 class="font-heading font-bold text-base text-[#111318]">1. Pilihan Kategori &amp; Tajuk Pembentangan</h3>
-              <span class="text-[11px] font-mono-code px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-300">Tutup: ${esc(state.edisiAktif.tarikh_tutup_daftar)}</span>
+              <h3 class="font-heading font-bold text-base text-[#111318]">Langkah 1: Pilihan Kategori &amp; Tajuk Pembentangan</h3>
+              <span class="text-[11px] font-bold text-[#A16207]">Wajib diisi</span>
             </div>
 
             <div class="grid sm:grid-cols-3 gap-3">
@@ -2208,7 +2572,7 @@ function renderDaftar() {
                 const m = getKategoriModeBadge(k);
                 return `
                   <label class="cursor-pointer rounded-xl border-2 p-3.5 transition ${ui.daftarKategori === k.kategori_id ? 'border-[#111318] bg-amber-50/70 shadow-sm' : 'border-slate-200 hover:border-amber-400 bg-white'}">
-                    <input type="radio" name="kategori_id" value="${k.kategori_id}" ${ui.daftarKategori === k.kategori_id ? 'checked' : ''} onchange="onSelectDaftarKategori('${k.kategori_id}')" class="sr-only" />
+                    <input type="radio" name="kategori_id" value="${k.kategori_id}" ${ui.daftarKategori === k.kategori_id ? 'checked' : ''} onchange="captureDaftarDraftFromDom(); onSelectDaftarKategori('${k.kategori_id}'); persistDaftarDraft();" class="sr-only" />
                     <div class="flex items-center justify-between mb-1">
                       <span class="font-mono-code text-[11px] font-bold px-2 py-0.5 rounded bg-[#111318] text-amber-300">${esc(k.kod)}</span>
                       <span class="text-[10px] font-semibold text-slate-500">Top-${k.kuota_finalis_top_k} Akhir</span>
@@ -2224,27 +2588,33 @@ function renderDaftar() {
 
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Tajuk Penuh Pembentangan (${esc(kat.nama)}) *</label>
-              <input id="f-tajuk" required type="text" placeholder="Contoh: Kit Inovasi / Kajian Tindakan Meningkatkan..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-[#111318]" />
+              <input id="f-tajuk" type="text" value="${esc(d.tajuk || '')}" oninput="persistDaftarDraft()" placeholder="Contoh: Kit Inovasi / Kajian Tindakan Meningkatkan..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-[#111318]" />
             </div>
 
             <div>
               <div class="flex items-center justify-between mb-1">
                 <label class="block text-xs font-bold text-slate-700">Sinopsis Ringkas untuk Paparan Live Dashboard LED (Maks 180 aksara) *</label>
-                <span id="led-char-count" class="text-[11px] font-mono-code text-slate-500">0 / 180</span>
+                <span id="led-char-count" class="text-[11px] font-mono-code text-slate-500">${(d.butiran_led || '').length} / 180</span>
               </div>
-              <input id="f-butiran-led" required maxlength="180" oninput="document.getElementById('led-char-count').textContent = this.value.length + ' / 180'" type="text" placeholder="1–2 baris penerangan ringkas projek..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
+              <input id="f-butiran-led" maxlength="180" value="${esc(d.butiran_led || '')}" oninput="document.getElementById('led-char-count').textContent = this.value.length + ' / 180'; persistDaftarDraft();" type="text" placeholder="1–2 baris penerangan ringkas projek..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
             </div>
 
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">Abstrak Penuh (Maks 300 patah perkataan) *</label>
-              <textarea id="f-abstrak" required rows="3" placeholder="Nyatakan latar belakang isu, kaedah/inovasi, dan dapatan utama..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"></textarea>
+              <textarea id="f-abstrak" rows="3" oninput="persistDaftarDraft()" placeholder="Nyatakan latar belakang isu, kaedah/inovasi, dan dapatan utama..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400">${esc(d.abstrak || '')}</textarea>
+            </div>
+
+            <div class="flex justify-end pt-2 border-t border-slate-100">
+              <button type="button" onclick="goDaftarStep(2)" class="px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-xs shadow transition">
+                Seterusnya: Gambar, Profil &amp; Ahli →
+              </button>
             </div>
           </div>
 
-          <!-- BAHAGIAN 2: GAMBAR RASMI (WAJIB), KETUA PEMBENTANG, ORGANISASI AUTO-SUGGEST & AHLI -->
-          <div class="academic-card p-5 sm:p-6 space-y-4">
+          <!-- LANGKAH 2: GAMBAR RASMI (WAJIB), KETUA PEMBENTANG, ORGANISASI AUTO-SUGGEST & AHLI -->
+          <div class="academic-card p-5 sm:p-6 space-y-4 ${step === 2 ? '' : 'hidden'}">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <h3 class="font-heading font-bold text-base text-[#111318]">2. Gambar Rasmi (Wajib), Ketua Pembentang &amp; Organisasi</h3>
+              <h3 class="font-heading font-bold text-base text-[#111318]">Langkah 2: Gambar Rasmi (Wajib), Ketua &amp; Organisasi</h3>
               <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${katMode.isIndividu ? 'bg-sky-100 text-sky-900' : 'bg-amber-100 text-amber-950'}">${katMode.label}</span>
             </div>
 
@@ -2252,7 +2622,7 @@ function renderDaftar() {
             <div id="reg-photo-card" class="p-4 rounded-xl bg-amber-50/60 border-2 border-dashed border-amber-400 flex flex-col sm:flex-row items-center gap-4">
               <div id="reg-photo-preview" class="shrink-0">
                 ${ui.daftarPhotoDataUrl
-                  ? `<img src="${ui.daftarPhotoDataUrl}" alt="Gambar Rasmi" class="w-20 h-20 rounded-2xl object-cover border-2 border-amber-400 shadow-md bg-[#111318]" />`
+                  ? `<img src="${ui.daftarPhotoDataUrl}" alt="Gambar Rasmi" class="w-20 h-20 rounded-2xl object-cover object-top border-2 border-amber-400 shadow-md bg-[#111318]" />`
                   : `<div class="w-20 h-20 rounded-2xl bg-slate-200 border-2 border-dashed border-slate-400 flex flex-col items-center justify-center text-slate-500 text-[10px] font-bold text-center p-1"><span>Tiada</span><span>Gambar</span></div>`}
               </div>
               <div class="flex-1 space-y-2 text-center sm:text-left">
@@ -2268,9 +2638,9 @@ function renderDaftar() {
                 <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
                   <label class="px-3.5 py-1.5 rounded-lg bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold cursor-pointer transition">
                     📷 Pilih Fail Gambar Rasmi *
-                    <input id="f-photo-file" type="file" accept="image/png,image/jpeg,image/webp" onchange="handleDaftarPhotoUpload(event)" class="sr-only" />
+                    <input id="f-photo-file" type="file" accept="image/png,image/jpeg,image/webp" onchange="handleDaftarPhotoUpload(event); setTimeout(persistDaftarDraft, 250);" class="sr-only" />
                   </label>
-                  <button type="button" onclick="useSampleDaftarPhoto()" class="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-400 text-amber-950 text-[11px] font-bold transition">
+                  <button type="button" onclick="useSampleDaftarPhoto(); persistDaftarDraft();" class="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-400 text-amber-950 text-[11px] font-bold transition">
                     Guna Contoh Gambar Rasmi (Ujian)
                   </button>
                 </div>
@@ -2280,15 +2650,15 @@ function renderDaftar() {
             <div class="grid sm:grid-cols-2 gap-4">
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">Nama Penuh Ketua Pembentang *</label>
-                <input id="f-nama" required type="text" placeholder="Contoh: Cikgu Ahmad Fikri bin Musa" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                <input id="f-nama" type="text" value="${esc(d.nama || '')}" oninput="persistDaftarDraft()" placeholder="Contoh: Cikgu Ahmad Fikri bin Musa" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">E-mel Google SSO Ketua Pembentang * <span class="text-[#A16207] font-semibold">(Auto-Login &amp; Edit 3×)</span></label>
-                <input id="f-email" required type="email" placeholder="nama@gmail.com atau @moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                <input id="f-email" type="email" value="${esc(d.email || '')}" oninput="persistDaftarDraft()" placeholder="nama@gmail.com atau @moe-dl.edu.my" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">No. Telefon / WhatsApp *</label>
-                <input id="f-tel" required type="tel" placeholder="012-3456789" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                <input id="f-tel" type="tel" value="${esc(d.tel || '')}" oninput="persistDaftarDraft()" placeholder="012-3456789" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
               </div>
               <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-950 flex items-center gap-2">
                 <span>🔐</span>
@@ -2298,10 +2668,10 @@ function renderDaftar() {
 
             <!-- TYPE-TO-FILL ORGANISASI SATU MALAYSIA -->
             <div id="daftar-org-dynamic" class="p-4 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] space-y-3">
-              ${renderOrgAutocompleteBlock('f', ui.daftarJenisOrg, ui.daftarNegeriFilter, '', ui.daftarOrgKod, ui.daftarOrgDaerah, ui.daftarOrgNegeri)}
+              ${renderOrgAutocompleteBlock('f', ui.daftarJenisOrg, ui.daftarNegeriFilter, d.org || '', ui.daftarOrgKod, ui.daftarOrgDaerah, ui.daftarOrgNegeri)}
             </div>
 
-            <!-- AHLI KUMPULAN (DINAMIK MENGIKUT TETAPAN KATEGORI: INDIVIDU VS BERKUMPULAN) -->
+            <!-- AHLI KUMPULAN (DINAMIK MENGIKUT TETAPAN KATEGORI) -->
             <div class="pt-2">
               ${katMode.isIndividu ? `
                 <div class="p-3.5 rounded-xl bg-sky-50 border border-sky-300 text-xs text-sky-950 font-semibold flex items-center gap-2">
@@ -2311,35 +2681,40 @@ function renderDaftar() {
               ` : `
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <div>
-                    <span class="text-xs font-bold text-slate-700">Ahli Kumpulan Tambahan (Maks ${maxExtraAhli} ahli tambahan · Jumlah maks ${katMode.maks} orang)</span>
-                    <div class="text-[11px] text-slate-500">E-mel ahli turut diaktifkan untuk log masuk SSO Portal Peserta (mod paparan sahaja).</div>
+                    <span class="text-xs font-bold text-slate-700">Ahli Kumpulan Tambahan (Maks ${maxExtraAhli} ahli · Jumlah maks ${katMode.maks} orang)</span>
+                    <div class="text-[11px] text-slate-500">Muat naik foto &amp; e-mel setiap ahli supaya wajah ahli turut dipaparkan bersama pasukan.</div>
                   </div>
                   <button type="button" onclick="addAhliRow()" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 transition">+ Tambah Ahli</button>
                 </div>
                 <div id="ahli-container" class="space-y-2">
-                  ${Array.from({ length: ui.daftarAhliCount }).map((_, idx) => `
+                  ${ahliRows.map((a, idx) => `
                     <div class="ahli-row grid sm:grid-cols-12 gap-2 items-center p-2 rounded-xl bg-[#F8F7F4] border border-slate-200">
                       <div class="sm:col-span-2 flex items-center gap-1.5">
-                        <img src="${makePortraitSvg(`A${idx + 1}`)}" alt="Foto Ahli #${idx + 1}" class="ahli-photo-preview w-9 h-9 rounded-full object-cover object-top border border-amber-400 bg-[#111318] shrink-0" />
+                        <img src="${esc(a.gambar_url || makePortraitSvg(`A${idx + 1}`))}" alt="Foto Ahli #${idx + 1}" class="ahli-photo-preview w-9 h-9 rounded-full object-cover object-top border border-amber-400 bg-[#111318] shrink-0" />
                         <label class="cursor-pointer px-2 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-300 text-[10px] font-bold text-[#111318] whitespace-nowrap" title="Muat naik gambar ahli">
                           📷 Foto
-                          <input type="file" accept="image/*" onchange="handleAhliRowPhotoUpload(this)" class="hidden" />
+                          <input type="file" accept="image/*" onchange="handleAhliRowPhotoUpload(this); setTimeout(persistDaftarDraft, 250);" class="hidden" />
                         </label>
-                        <input type="hidden" name="ahli_gambar" value="" />
+                        <input type="hidden" name="ahli_gambar" value="${esc(a.gambar_url || '')}" />
                       </div>
-                      <input type="text" name="ahli_nama" placeholder="Nama Penuh Ahli #${idx + 1} (Pilihan)" class="sm:col-span-5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
-                      <input type="email" name="ahli_email" placeholder="E-mel SSO Ahli #${idx + 1} (Paparan Sahaja)" class="sm:col-span-4 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
-                      <button type="button" onclick="removeAhliRow(this)" class="sm:col-span-1 px-2.5 py-2 rounded-lg bg-white hover:bg-red-100 border border-slate-200 text-slate-600 hover:text-red-700 text-xs font-bold">✕</button>
+                      <input type="text" name="ahli_nama" value="${esc(a.nama || '')}" oninput="persistDaftarDraft()" placeholder="Nama Penuh Ahli #${idx + 1} (Pilihan)" class="sm:col-span-5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                      <input type="email" name="ahli_email" value="${esc(a.email || '')}" oninput="persistDaftarDraft()" placeholder="E-mel SSO Ahli #${idx + 1} (Paparan Sahaja)" class="sm:col-span-4 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                      <button type="button" onclick="removeAhliRow(this); persistDaftarDraft();" class="sm:col-span-1 px-2.5 py-2 rounded-lg bg-white hover:bg-red-100 border border-slate-200 text-slate-600 hover:text-red-700 text-xs font-bold">✕</button>
                     </div>
                   `).join('')}
                 </div>
               `}
             </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onclick="goDaftarStep(1)" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700">← Kembali (Langkah 1)</button>
+              <button type="button" onclick="goDaftarStep(3)" class="px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-xs shadow transition">Seterusnya: Muat Naik Bahan →</button>
+            </div>
           </div>
 
-          <!-- BAHAGIAN 3: MUAT NAIK BAHAN -->
-          <div class="academic-card p-5 sm:p-6 space-y-4">
-            <h3 class="font-heading font-bold text-base text-[#111318] border-b border-slate-100 pb-3">3. Muat Naik Bahan (${esc(kat.nama)}) &amp; Persetujuan Repositari</h3>
+          <!-- LANGKAH 3: MUAT NAIK BAHAN -->
+          <div class="academic-card p-5 sm:p-6 space-y-4 ${step === 3 ? '' : 'hidden'}">
+            <h3 class="font-heading font-bold text-base text-[#111318] border-b border-slate-100 pb-3">Langkah 3: Muat Naik Bahan (${esc(kat.nama)}) &amp; Persetujuan Repositari</h3>
             <div class="grid sm:grid-cols-2 gap-4">
               <div class="p-3.5 rounded-xl border border-dashed border-slate-300 bg-[#F8F7F4]">
                 <label class="block text-xs font-bold text-[#111318] mb-1">Kertas Kerja Penuh (PDF) ${kat.wajib_kertas ? '<span class="text-red-600">* Wajib</span>' : '(Pilihan)'}</label>
@@ -2365,26 +2740,78 @@ function renderDaftar() {
 
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1.5">Pilihan Tahap Akses Repositari Digital *</label>
-              <select id="f-akses-repo" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-400">
-                <option value="AWAM">Terbuka Kepada Awam (Disyorkan)</option>
-                <option value="TERHAD_SSO">Terhad Pengguna Berdaftar SSO Sahaja</option>
-                <option value="EMBARGO_INOVASI">Embargo / Dalaman Sahaja (Inovasi belum dipatenkan)</option>
+              <select id="f-akses-repo" onchange="persistDaftarDraft()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-400">
+                <option value="AWAM" ${(d.akses_repo || 'AWAM') === 'AWAM' ? 'selected' : ''}>Terbuka Kepada Awam (Disyorkan)</option>
+                <option value="TERHAD_SSO" ${d.akses_repo === 'TERHAD_SSO' ? 'selected' : ''}>Terhad Pengguna Berdaftar SSO Sahaja</option>
+                <option value="EMBARGO_INOVASI" ${d.akses_repo === 'EMBARGO_INOVASI' ? 'selected' : ''}>Embargo / Dalaman Sahaja (Inovasi belum dipatenkan)</option>
               </select>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onclick="goDaftarStep(2)" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700">← Kembali (Langkah 2)</button>
+              <button type="button" onclick="goDaftarStep(4)" class="px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-xs shadow transition">Seterusnya: Pratonton &amp; Pengakuan →</button>
             </div>
           </div>
 
-          <!-- BAHAGIAN 4: PENGESAHAN & PENGAKUAN RASMI PESERTA (WAJIB TICK) -->
-          <div id="reg-akuan-card" class="academic-card p-5 sm:p-6 border-2 border-[#111318] bg-amber-50/50 space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300/70 pb-2.5">
-              <h3 class="font-heading font-extrabold text-base text-[#111318]">4. Pengesahan &amp; Pengakuan Rasmi Peserta</h3>
-              <span class="px-2.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-extrabold">WAJIB DITANDAKAN</span>
+          <!-- LANGKAH 4: PRATONTON KAD PENYERTAAN & PENGESAHAN PENGAKUAN RASMI -->
+          <div class="space-y-4 ${step === 4 ? '' : 'hidden'}">
+            <!-- Pratonton Kad Penyertaan (Elak Kesilapan Ejaan Sebelum Hantar!) -->
+            <div class="academic-card overflow-hidden border-2 border-amber-400">
+              <div class="perak-tristripe"></div>
+              <div class="px-5 py-3 bg-[#111318] text-white flex items-center justify-between gap-2">
+                <span class="font-heading font-bold text-xs text-amber-300">👁 PRATONTON KAD PENYERTAAN (SEMAK EJAAN SEBELUM HANTAR)</span>
+                <button type="button" onclick="goDaftarStep(2)" class="text-[11px] text-amber-300 underline font-bold">Sunting Maklumat</button>
+              </div>
+              <div class="p-5 space-y-3 text-xs bg-[#F8F7F4]">
+                <div class="flex items-start gap-3.5">
+                  ${getSingleMemberAvatarHtml(d.nama || 'Ketua', ui.daftarPhotoDataUrl, 'w-14 h-14', 'border-2 border-amber-400 shadow-md')}
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded bg-[#111318] text-amber-300 font-mono-code text-[10px] font-extrabold">${esc(kat.nama)}</span>
+                      <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 text-[10px] font-bold">${esc(katMode.short)}</span>
+                    </div>
+                    <h4 class="font-heading font-extrabold text-sm sm:text-base text-[#111318]">${esc(d.tajuk || '(Tajuk belum diisi)')}</h4>
+                    <div class="font-bold text-slate-800">${esc(d.nama || '(Nama Ketua)')} · <span class="font-mono-code text-[#A16207]">${esc(d.email || '')}</span></div>
+                    <div class="text-slate-600">${esc(d.org || '(Organisasi)')}${ui.daftarOrgDaerah || ui.daftarOrgNegeri ? ` · ${esc([ui.daftarOrgDaerah, ui.daftarOrgNegeri].filter(Boolean).join(', '))}` : ''}</div>
+                  </div>
+                </div>
+                ${filledAhliPreview.length ? `
+                  <div class="pt-2 border-t border-slate-200 flex flex-wrap gap-2">
+                    ${filledAhliPreview.map((a, i) => `
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-[11px] font-semibold">
+                        ${getSingleMemberAvatarHtml(a.nama || `A${i + 1}`, a.gambar_url, 'w-5 h-5', 'border border-amber-400')}
+                        <span>${esc(a.nama || a.email)}</span>
+                      </span>
+                    `).join('')}
+                  </div>
+                ` : ''}
+                <div class="p-3 rounded-xl bg-white border border-slate-200 text-slate-700 leading-relaxed">
+                  <strong>Sinopsis LED:</strong> ${esc(d.butiran_led || '—')}
+                </div>
+              </div>
             </div>
-            <label class="flex items-start gap-3 p-4 rounded-xl bg-white border-2 border-amber-400 cursor-pointer text-xs sm:text-sm text-slate-800 leading-relaxed hover:bg-amber-50/40 transition">
-              <input id="f-pengakuan-syarat" type="checkbox" onchange="updateDaftarAkuanUi(this.checked)" class="w-5 h-5 mt-0.5 accent-[#111318] shrink-0 cursor-pointer" />
-              <span>
-                <strong>Saya dengan ini mengaku dan mengesahkan</strong> bahawa saya telah membaca syarat penyertaan dan <strong>Kertas Konsep</strong> rasmi <strong>${esc(state.edisiAktif.nama_program)} (${esc(state.edisiAktif.tahun)})</strong> serta telah memilih kategori yang tepat iaitu <strong class="px-1.5 py-0.5 rounded bg-[#111318] text-amber-300 font-mono-code text-xs">${esc(kat.nama)}</strong> untuk penyertaan ini. Saya juga mengesahkan karya ini adalah asli dan saya faham bahawa sekiranya berlaku kesilapan kategori penyertaan atau didapati melanggar mana-mana syarat yang ditetapkan, <strong class="text-red-700 underline">penyertaan saya boleh dibatalkan</strong>.
-              </span>
-            </label>
+
+            <!-- BAHAGIAN 4: PENGESAHAN & PENGAKUAN RASMI PESERTA (WAJIB TICK) -->
+            <div id="reg-akuan-card" class="academic-card p-5 sm:p-6 border-2 border-[#111318] bg-amber-50/50 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300/70 pb-2.5">
+                <h3 class="font-heading font-extrabold text-base text-[#111318]">Langkah 4: Pengesahan &amp; Pengakuan Rasmi Peserta</h3>
+                <span class="px-2.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-extrabold">WAJIB DITANDAKAN</span>
+              </div>
+              <label class="flex items-start gap-3 p-4 rounded-xl bg-white border-2 border-amber-400 cursor-pointer text-xs sm:text-sm text-slate-800 leading-relaxed hover:bg-amber-50/40 transition">
+                <input id="f-pengakuan-syarat" type="checkbox" onchange="updateDaftarAkuanUi(this.checked)" class="w-5 h-5 mt-0.5 accent-[#111318] shrink-0 cursor-pointer" />
+                <span>
+                  <strong>Saya dengan ini mengaku dan mengesahkan</strong> bahawa saya telah membaca syarat penyertaan dan <strong>Kertas Konsep</strong> rasmi <strong>${esc(state.edisiAktif.nama_program)} (${esc(state.edisiAktif.tahun)})</strong> serta telah memilih kategori yang tepat iaitu <strong class="px-1.5 py-0.5 rounded bg-[#111318] text-amber-300 font-mono-code text-xs">${esc(kat.nama)}</strong> untuk penyertaan ini. Saya juga mengesahkan karya ini adalah asli dan saya faham bahawa sekiranya berlaku kesilapan kategori penyertaan atau didapati melanggar mana-mana syarat yang ditetapkan, <strong class="text-red-700 underline">penyertaan saya boleh dibatalkan</strong>.
+                </span>
+              </label>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <button type="button" onclick="goDaftarStep(3)" class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700">← Kembali (Langkah 3)</button>
+                <button type="submit" class="px-6 py-3 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2">
+                  <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                  <span>Hantar Pendaftaran &amp; Aktifkan SSO</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2398,17 +2825,25 @@ function renderDaftar() {
               <div class="flex justify-between"><span class="text-slate-400">Program</span><span class="font-bold text-white">${esc(state.edisiAktif.nama_program)}</span></div>
               <div class="flex justify-between"><span class="text-slate-400">Kategori</span><span class="font-bold text-amber-300">${esc(kat.nama)}</span></div>
               <div class="flex justify-between"><span class="text-slate-400">Mod Penyertaan</span><span class="font-bold text-sky-300">${esc(katMode.short)}</span></div>
-              <div class="flex justify-between"><span class="text-slate-400">Gambar Rasmi</span><span class="font-bold text-amber-200">Wajib Dimuat Naik</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">Langkah Semasa</span><span class="font-mono-code font-bold text-amber-200">${step} / 4</span></div>
               <div class="flex justify-between"><span class="text-slate-400">Had Edit Peserta</span><span class="font-mono-code text-emerald-300">Ketua · Maks 3 Kali</span></div>
               <div class="flex justify-between"><span class="text-slate-400">Akses SSO</span><span class="font-semibold text-emerald-300">Auto-Aktif (Ketua &amp; Ahli)</span></div>
             </div>
             <div id="reg-akuan-badge" class="p-3 rounded-xl bg-amber-500/15 border border-amber-400/50 text-[11px] text-amber-200 font-semibold">
-              ⚠ Sila tandakan kotak <strong>Pengesahan &amp; Pengakuan Rasmi (Bahagian 4)</strong> sebelum menghantar pendaftaran.
+              ${step < 4
+                ? `Lengkapkan Langkah 1 hingga 4. Draf anda disimpan automatik dalam peranti.`
+                : `⚠ Sila tandakan kotak <strong>Pengesahan &amp; Pengakuan Rasmi</strong> sebelum menghantar pendaftaran.`}
             </div>
-            <button type="submit" class="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2">
-              <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-              <span>Hantar Pendaftaran &amp; Aktifkan SSO</span>
-            </button>
+            ${step < 4 ? `
+              <button type="button" onclick="goDaftarStep(${step + 1})" class="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-sm shadow-lg transition">
+                Teruskan ke Langkah ${step + 1} →
+              </button>
+            ` : `
+              <button type="submit" class="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                <span>Hantar Pendaftaran &amp; Aktifkan SSO</span>
+              </button>
+            `}
           </div>
         </div>
       </form>
@@ -2459,7 +2894,182 @@ function renderDaftar() {
     ` : ''}
 
     ${ui.daftarTab === 'finalis' ? renderFinalistCheckinTab() : ''}
+    ${ui.daftarTab === 'esijil' ? renderEsijilKehadiranTab() : ''}
   </div>`;
+}
+
+// ==========================================================================
+// PAKEJ B: MODUL SEMAK & MUAT TURUN E-SIJIL KEHADIRAN (A4 PDF 1 MUKA SURAT)
+// ==========================================================================
+function renderEsijilKehadiranTab() {
+  const defaultEmail = ui.esijilEmailQuery || ui.visitorProfile?.email || '';
+  const cleanEmail = defaultEmail.trim().toLowerCase();
+  const matchedRecords = cleanEmail
+    ? state.kehadiranVenue.filter(k => (k.email || '').trim().toLowerCase() === cleanEmail)
+    : [];
+  const sampleEmails = Array.from(new Set(state.kehadiranVenue.map(k => k.email).filter(Boolean))).slice(0, 3);
+
+  return `
+  <div class="space-y-6">
+    <div class="academic-card p-5 sm:p-6 max-w-3xl space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">e-Sijil Kehadiran Dalam Talian · Satu Malaysia</span>
+          <h3 class="font-heading font-extrabold text-lg text-[#111318]">Semak &amp; Muat Turun e-Sijil Kehadiran</h3>
+        </div>
+        <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 font-mono-code text-[11px] font-extrabold">${state.kehadiranVenue.length} Rekod Hadir</span>
+      </div>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        Masukkan alamat <strong>e-mel</strong> yang anda gunakan semasa mendaftar kehadiran di mana-mana venue <strong>Live Kolokium</strong> untuk menjana serta memuat turun <strong>e-Sijil Kehadiran Rasmi (PDF A4)</strong> secara automatik.
+      </p>
+      <form onsubmit="handleEsijilLookup(event)" class="flex flex-col sm:flex-row gap-2">
+        <input id="esijil-email-input" required type="email" value="${esc(defaultEmail)}" placeholder="Masukkan e-mel kehadiran anda (cth: norhafizah@moe-dl.edu.my)" class="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400" />
+        <button type="submit" class="px-5 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-xs whitespace-nowrap">🎓 Semak e-Sijil</button>
+      </form>
+      ${sampleEmails.length ? `
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span class="text-slate-500">Cuba e-mel pengunjung berdaftar:</span>
+          ${sampleEmails.map(em => `
+            <button type="button" onclick="ui.esijilEmailQuery='${esc(em)}'; renderCurrentPage();" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 font-mono-code font-bold text-amber-950 transition">
+              ${esc(em)}
+            </button>
+          `).join('')}
+        </div>
+      ` : ''}
+    </div>
+
+    ${cleanEmail ? (matchedRecords.length ? `
+      <div class="space-y-4 max-w-4xl">
+        <div class="academic-card p-4 bg-emerald-50/75 border-2 border-emerald-400 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs text-emerald-950">
+            <div class="font-heading font-extrabold text-sm">✔ Rekod Kehadiran Disahkan (${matchedRecords.length} Sesi Venue)</div>
+            <div>e-Sijil rasmi anda bagi <strong>${esc(state.edisiAktif.nama_program)} (${esc(state.edisiAktif.tahun)})</strong> sedia dimuat turun dalam format PDF 1 muka surat A4.</div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button id="btn-esijil-download-pdf" type="button" onclick="downloadEsijilPdf('${esc(cleanEmail)}')" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] text-xs font-extrabold flex items-center gap-1.5 shadow-md transition">
+              <i data-lucide="file-down" class="w-4 h-4"></i>
+              <span>Download PDF e-Sijil (A4)</span>
+            </button>
+            <button type="button" onclick="printEsijil('${esc(cleanEmail)}')" class="px-4 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold flex items-center gap-1.5 shadow-md transition">
+              <i data-lucide="printer" class="w-4 h-4"></i>
+              <span>Cetak e-Sijil (A4)</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="esijil-preview-box">
+          ${buildOfficialEsijilHtml(matchedRecords)}
+        </div>
+      </div>
+    ` : `
+      <div class="academic-card p-6 max-w-3xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2">
+        <div class="font-heading font-extrabold text-sm">Tiada Rekod Kehadiran Ditemui bagi "${esc(defaultEmail)}"</div>
+        <p>Sila pastikan anda telah mendaftar kehadiran ringkas semasa memasuki mana-mana venue di <strong>Live Kolokium</strong> menggunakan alamat e-mel yang sama.</p>
+        <button type="button" onclick="navigate('live')" class="px-4 py-2 rounded-xl bg-[#111318] text-amber-300 font-extrabold text-xs">Buka Live Kolokium &amp; Daftar Hadir →</button>
+      </div>
+    `) : ''}
+  </div>`;
+}
+
+function handleEsijilLookup(e) {
+  e.preventDefault();
+  ui.esijilEmailQuery = (document.getElementById('esijil-email-input')?.value || '').trim();
+  renderCurrentPage();
+}
+
+function buildOfficialEsijilHtml(records) {
+  const ed = state.edisiAktif;
+  const first = records[0];
+  const serial = `SIJ-${getEditionShortPrefix()}-${String(first.id || '001').replace(/\D/g, '').padStart(3, '0')}`;
+  const venueNames = Array.from(new Set(records.map(r => getVenue(r.venue_id)?.nama || r.venue_id)));
+  const orgLine = [first.organisasi, first.daerah && first.daerah !== '—' ? first.daerah : '', first.negeri].filter(Boolean).join(', ');
+
+  return `
+  <div class="bg-white text-[#111318] rounded-2xl border-4 border-[#111318] overflow-hidden shadow-xl">
+    <div class="perak-tristripe"></div>
+    <div class="p-6 sm:p-9 relative">
+      <div class="border-2 border-amber-400/80 rounded-xl p-6 sm:p-8 text-center space-y-5 relative overflow-hidden">
+        <div class="flex flex-col items-center gap-2">
+          <div class="w-16 h-16 rounded-2xl bg-[#111318] border-2 border-amber-400 flex items-center justify-center shadow">
+            ${KALUMPANG_SVG(44, '#FACC15')}
+          </div>
+          <div class="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#A16207]">${esc(ed.anjuran)}</div>
+          <div class="text-[11px] font-semibold text-slate-600">${esc(ed.dikuasakan_oleh)}</div>
+        </div>
+
+        <div class="space-y-1">
+          <h2 class="font-heading text-2xl sm:text-3xl font-extrabold tracking-wide text-[#111318]">SIJIL KEHADIRAN DIGITAL</h2>
+          <div class="w-24 h-1 bg-amber-400 mx-auto rounded-full"></div>
+          <p class="text-xs text-slate-600 pt-2">Dengan ini diperakui bahawa</p>
+        </div>
+
+        <div class="space-y-1 py-2">
+          <div class="font-heading text-xl sm:text-2xl font-extrabold text-[#111318] uppercase tracking-tight">${esc(first.nama)}</div>
+          <div class="text-xs font-bold text-[#A16207]">${esc(first.kategori)}</div>
+          ${orgLine ? `<div class="text-xs text-slate-700 font-medium">${esc(orgLine)}</div>` : ''}
+        </div>
+
+        <div class="max-w-xl mx-auto space-y-2 text-xs text-slate-700 leading-relaxed">
+          <p>telah menghadiri dan menyertai sesi pembentangan secara langsung dalam</p>
+          <div class="font-heading font-extrabold text-base sm:text-lg text-[#111318]">${esc(ed.nama_program)} (${esc(ed.tahun)})</div>
+          <p class="italic text-slate-600">"${esc(ed.tema)}"</p>
+          <div class="text-[11px] font-bold text-slate-700">Tarikh: ${esc(ed.tarikh)} · Lokasi: ${esc(ed.lokasi_utama)}</div>
+          <div class="pt-1 flex flex-wrap justify-center gap-1.5">
+            ${venueNames.map(vn => `<span class="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-950 font-bold text-[10px]">✔ ${esc(vn)}</span>`).join('')}
+          </div>
+        </div>
+
+        <div class="pt-6 mt-4 border-t border-slate-200 grid grid-cols-3 gap-4 items-end text-left">
+          <div class="text-center space-y-1">
+            <div class="h-10 border-b border-slate-400 w-36 mx-auto"></div>
+            <div class="font-heading font-bold text-[11px] text-[#111318]">Pengarah Pendidikan</div>
+            <div class="text-[10px] text-slate-500">Jabatan Pendidikan Negeri Perak</div>
+          </div>
+          <div class="flex flex-col items-center gap-1">
+            <div class="p-1 bg-white border border-slate-200 rounded-lg scale-90">${MOCK_QR_SVG(serial)}</div>
+            <div class="font-mono-code text-[10px] font-extrabold text-[#A16207]">${esc(serial)}</div>
+            <div class="text-[9px] text-slate-500">Sijil Dijana Komputer · Sah Disemak</div>
+          </div>
+          <div class="text-center space-y-1">
+            <div class="h-10 border-b border-slate-400 w-36 mx-auto"></div>
+            <div class="font-heading font-bold text-[11px] text-[#111318]">Pegawai Pendidikan Daerah</div>
+            <div class="text-[10px] text-slate-500">PPD Perak Tengah</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="perak-tristripe"></div>
+  </div>`;
+}
+
+function downloadEsijilPdf(emailKey) {
+  const recs = state.kehadiranVenue.filter(k => (k.email || '').trim().toLowerCase() === emailKey);
+  if (!recs.length) return;
+  const serial = `SIJ-${getEditionShortPrefix()}-${String(recs[0].id || '001').replace(/\D/g, '').padStart(3, '0')}`;
+  const filename = `eSijil_Kehadiran_${serial}.pdf`;
+  const sourceEl = document.getElementById('esijil-preview-box');
+  const btn = document.getElementById('btn-esijil-download-pdf');
+  recordAudit('ESIJIL', 'MUAT_TURUN_ESIJIL', `Pengunjung ${recs[0].nama} (${emailKey}) memuat turun ${filename}.`);
+  if (typeof window.html2pdf === 'function' && sourceEl) {
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ Menjana PDF e-Sijil (A4)...</span>'; }
+    exportSinglePageA4Pdf(sourceEl, filename, 10)
+      .then(() => showToast(`🎓 e-Sijil "${filename}" (1 muka surat A4) berjaya dimuat turun!`))
+      .catch(() => showToast(`Gunakan butang "Cetak e-Sijil (A4)" → Save as PDF untuk simpan "${filename}".`, 'warn'))
+      .finally(() => {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i data-lucide="file-down" class="w-4 h-4"></i><span>Download PDF e-Sijil (A4)</span>'; refreshIcons(); }
+      });
+  } else {
+    printEsijil(emailKey);
+  }
+}
+
+function printEsijil(emailKey) {
+  const recs = state.kehadiranVenue.filter(k => (k.email || '').trim().toLowerCase() === emailKey);
+  if (!recs.length) return;
+  const printHost = document.getElementById('print-mc-sheet');
+  if (printHost) printHost.innerHTML = buildOfficialEsijilHtml(recs);
+  showToast(`🖨 Menghantar e-Sijil Kehadiran bagi ${recs[0].nama} ke pencetak A4!`);
+  setTimeout(() => { try { window.print(); } catch (e) {} }, 120);
 }
 
 function renderFinalistCheckinTab() {
@@ -2899,24 +3509,19 @@ function updateDaftarAkuanUi(isChecked) {
 
 function handleDaftarSubmit(e) {
   e.preventDefault();
-  if (!ui.daftarPhotoDataUrl) {
-    const box = document.getElementById('reg-photo-card');
-    if (box) {
-      box.classList.add('border-red-500', 'ring-2', 'ring-red-400');
-      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-    showToast('Gambar Rasmi Ketua Pembentang adalah WAJIB dimuat naik sebelum menghantar pendaftaran!', 'error');
-    return;
-  }
+  captureDaftarDraftFromDom();
+  if (!validateDaftarStep(1)) { ui.daftarStep = 1; renderCurrentPage(); return; }
+  if (!validateDaftarStep(2)) { ui.daftarStep = 2; renderCurrentPage(); return; }
 
   const akuanChk = document.getElementById('f-pengakuan-syarat');
   if (!akuanChk || !akuanChk.checked) {
+    ui.daftarStep = 4;
     const card = document.getElementById('reg-akuan-card');
     if (card) {
       card.classList.add('border-red-600', 'ring-2', 'ring-red-400');
       card.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    showToast('Sila tandakan kotak Pengesahan & Pengakuan Rasmi (Bahagian 4) terlebih dahulu sebelum menghantar pendaftaran!', 'error');
+    showToast('Sila tandakan kotak Pengesahan & Pengakuan Rasmi (Langkah 4) terlebih dahulu sebelum menghantar pendaftaran!', 'error');
     return;
   }
 
@@ -2924,21 +3529,22 @@ function handleDaftarSubmit(e) {
   const katMode = getKategoriModeBadge(kat);
   const existingInKat = state.peserta.filter(p => p.kategori_id === kat.kategori_id).length;
   const newId = `${getEditionShortPrefix()}-${kat.kod}-${String(existingInKat + 1).padStart(3, '0')}`;
-  const nama = document.getElementById('f-nama').value.trim();
-  const emailKetua = document.getElementById('f-email').value.trim().toLowerCase();
-  const noTel = document.getElementById('f-tel').value.trim();
-  const org = (document.getElementById('f-org')?.value || '').trim();
-  const kodOrg = (document.getElementById('f-org-kod')?.value || '').trim().toUpperCase();
-  const daerah = (document.getElementById('f-org-daerah')?.value || '').trim();
-  const negeri = (document.getElementById('f-org-negeri')?.value || '').trim();
-  const jenisOrg = document.getElementById('f-jenis-org')?.value || ui.daftarJenisOrg;
+  const d = ui.daftarDraft;
+  const nama = (d.nama || '').trim();
+  const emailKetua = (d.email || '').trim().toLowerCase();
+  const noTel = (d.tel || '').trim();
+  const org = (d.org || '').trim();
+  const kodOrg = (ui.daftarOrgKod || '').trim().toUpperCase();
+  const daerah = (ui.daftarOrgDaerah || '').trim();
+  const negeri = (ui.daftarOrgNegeri || '').trim();
+  const jenisOrg = ui.daftarJenisOrg || 'Guru / Warga Sekolah';
 
   const ahliDetail = [];
   if (!katMode.isIndividu) {
-    document.querySelectorAll('#ahli-container .ahli-row').forEach(row => {
-      const aNama = (row.querySelector('input[name="ahli_nama"]')?.value || '').trim();
-      const aEmail = (row.querySelector('input[name="ahli_email"]')?.value || '').trim().toLowerCase();
-      const aImg = (row.querySelector('input[name="ahli_gambar"]')?.value || '').trim();
+    (d.ahli_rows || []).forEach(a => {
+      const aNama = (a.nama || '').trim();
+      const aEmail = (a.email || '').trim().toLowerCase();
+      const aImg = (a.gambar_url || '').trim();
       if (aNama || aEmail) {
         ahliDetail.push({ nama: aNama || aEmail.split('@')[0], email: aEmail, gambar_url: aImg });
       }
@@ -2963,10 +3569,10 @@ function handleDaftarSubmit(e) {
     organisasi: org,
     daerah,
     negeri,
-    tajuk: document.getElementById('f-tajuk').value.trim(),
-    butiran_led: document.getElementById('f-butiran-led').value.trim(),
-    abstrak: document.getElementById('f-abstrak').value.trim(),
-    persetujuan_repositari: document.getElementById('f-akses-repo').value,
+    tajuk: (d.tajuk || '').trim(),
+    butiran_led: (d.butiran_led || '').trim(),
+    abstrak: (d.abstrak || '').trim(),
+    persetujuan_repositari: d.akses_repo || 'AWAM',
     status_semakan: 'DILULUSKAN',
     pengakuan_syarat: true,
     tarikh_pengakuan: formatNowTime(),
@@ -2977,6 +3583,7 @@ function handleDaftarSubmit(e) {
     markah_awal_juri: [],
     markah_akhir_juri: []
   };
+  clearDaftarDraft(false);
 
   state.peserta.unshift(newPeserta);
   const ssoIds = syncParticipantSsoAccounts(newPeserta);
@@ -3131,6 +3738,68 @@ function getCurrentLoggedPeserta() {
   ) || null;
 }
 
+function renderPesertaProgressTracker(p) {
+  const isInactive = p.status_semakan === 'DIBATALKAN' || p.status_semakan === 'TARIK_DIRI';
+  const semakanOk = p.status_semakan === 'DILULUSKAN';
+  const awalScored = (p.markah_awal_juri || []).length;
+  const katConfirmed = isKategoriFinalisConfirmed(p.kategori_id);
+  const isFin = isPesertaFinalist(p);
+  const akhirDone = (p.markah_akhir_juri || []).length > 0;
+
+  const steps = [
+    { label: '1. Didaftar', state: 'done', sub: p.peserta_id },
+    {
+      label: '2. Semakan Urusetia',
+      state: isInactive ? 'fail' : semakanOk ? 'done' : 'active',
+      sub: getStatusSemakanMeta(p.status_semakan).label
+    },
+    {
+      label: '3. Penjurian Awal',
+      state: isInactive ? 'muted' : awalScored >= (state.edisiAktif.min_juri || 2) ? 'done' : awalScored > 0 ? 'active' : (semakanOk ? 'active' : 'pending'),
+      sub: awalScored ? `${awalScored} Juri menilai` : 'Menunggu sesi awal'
+    },
+    {
+      label: '4. Keputusan Finalis',
+      state: isInactive ? 'muted' : isFin ? 'done' : katConfirmed ? 'muted' : 'pending',
+      sub: isFin ? '★ Layak Finalis!' : katConfirmed ? 'Tamat Pusingan Awal' : 'Tunggu Ketua Juri'
+    },
+    {
+      label: '5. Pusingan Akhir',
+      state: !isFin ? 'muted' : (p.hadir_akhir && akhirDone) ? 'done' : p.hadir_akhir ? 'active' : p.lapor_diri_akhir ? 'active' : 'pending',
+      sub: !isFin ? '—' : p.hadir_akhir ? `✔ Disahkan Urusetia` : p.lapor_diri_akhir ? '📋 Lapor Diri' : 'Bawa Slip QR'
+    }
+  ];
+
+  const badgeCls = st => st === 'done'
+    ? 'bg-emerald-600 text-white'
+    : st === 'active'
+      ? 'bg-[#111318] text-amber-300 ring-2 ring-amber-400'
+      : st === 'fail'
+        ? 'bg-red-600 text-white'
+        : 'bg-slate-200 text-slate-500';
+
+  return `
+    <div class="academic-card p-4 sm:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-extrabold uppercase tracking-wider text-[#A16207]">Penjejak Status Penyertaan Anda (5 Langkah)</span>
+        <span class="font-mono-code text-[11px] font-bold text-slate-600">Edisi ${esc(state.edisiAktif.tahun)}</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        ${steps.map((s, i) => `
+          <div class="p-3 rounded-xl border ${s.state === 'active' ? 'border-[#111318] bg-amber-50/70' : s.state === 'done' ? 'border-emerald-200 bg-emerald-50/40' : s.state === 'fail' ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-[#F8F7F4]'} space-y-1.5">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full font-mono-code font-extrabold text-[11px] flex items-center justify-center shrink-0 ${badgeCls(s.state)}">
+                ${s.state === 'done' ? '✔' : s.state === 'fail' ? '✖' : (i + 1)}
+              </span>
+              <span class="font-heading font-bold text-xs text-[#111318] leading-tight">${s.label}</span>
+            </div>
+            <div class="text-[11px] font-semibold ${s.state === 'done' ? 'text-emerald-800' : s.state === 'fail' ? 'text-red-700' : s.state === 'active' ? 'text-[#A16207]' : 'text-slate-500'} pl-8">${esc(s.sub)}</div>
+          </div>
+        `).join('')}
+      </div>
+    </div>`;
+}
+
 function renderPortalPeserta() {
   if (!hasRole('PESERTA_KETUA', 'PESERTA_AHLI')) {
     return renderSsoGate(
@@ -3184,6 +3853,9 @@ function renderPortalPeserta() {
         </div>
       ` : ''}
     </div>
+
+    <!-- PENJEJAK KEMAJUAN 5-LANGKAH PENYERTAAN (PROGRESS TRACKER) -->
+    ${renderPesertaProgressTracker(p)}
 
     <!-- BANNER KUASA SUNTINGAN (KETUA: 3 KALI EDIT | AHLI: PAPARAN SAHAJA) -->
     ${isKetua ? `
@@ -4841,6 +5513,7 @@ function renderKuVerifiedDecisionCard(k, alreadyPrinted) {
       ` : ''}
 
       <div class="overflow-x-auto">
+        <div class="md:hidden px-4 py-1.5 bg-amber-50/70 text-[11px] font-semibold text-amber-900 border-b border-amber-200">← Leret jadual ke kanan untuk melihat semua kolum →</div>
         <table class="w-full text-left text-xs">
           <thead class="bg-[#F8F7F4] text-slate-600 uppercase text-[11px] border-b border-slate-200">
             <tr>
@@ -5507,10 +6180,83 @@ function renderBorangPemarkahanJuri() {
       `}
     ` : ''}
 
-    <!-- 3. GRID KAD PESERTA / FINALIS (KLIK NILAI -> BUKA POPUP PEMARKAHAN) -->
-    ${noConfirmedFinalistKat ? '' : activePesertaList.length ? `
+    <!-- 3. PENAPIS PANTAS, CARIAN & GRID KAD PESERTA / FINALIS (PAKEJ C) -->
+    ${noConfirmedFinalistKat ? '' : activePesertaList.length ? (() => {
+      const belumDinilaiCnt = activePesertaList.filter(p => {
+        const sr = (ui.juriPusingan === 'AWAL' ? p.markah_awal_juri : p.markah_akhir_juri).find(m => m.juri_id === user.id);
+        const pr = getJuriPendingRecord(user.id, p.peserta_id, ui.juriPusingan);
+        return !sr && !pr;
+      }).length;
+      const sudahDinilaiCnt = activePesertaList.length - belumDinilaiCnt;
+      if (!isAkhirMode && ui.juriFilterStatus === 'HADIR') ui.juriFilterStatus = 'ALL';
+      return `
+      <div class="academic-card p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#F8F7F4]">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" onclick="ui.juriFilterStatus='ALL'; renderCurrentPage();" class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${ui.juriFilterStatus === 'ALL' ? 'bg-[#111318] text-amber-300 border-[#111318] shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:border-amber-400'}">
+            Semua (${activePesertaList.length})
+          </button>
+          <button type="button" onclick="ui.juriFilterStatus='BELUM'; renderCurrentPage();" class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${ui.juriFilterStatus === 'BELUM' ? 'bg-amber-400 text-[#111318] border-[#111318] shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:border-amber-400'}">
+            ⏳ Belum Dinilai (${belumDinilaiCnt})
+          </button>
+          ${isAkhirMode ? `
+            <button type="button" onclick="ui.juriFilterStatus='HADIR'; renderCurrentPage();" class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${ui.juriFilterStatus === 'HADIR' ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm' : 'bg-white text-emerald-900 border-emerald-300 hover:border-emerald-500'}">
+              ✔ Disahkan Hadir Sahaja (${hadirAkhirCount})
+            </button>
+          ` : ''}
+          <button type="button" onclick="ui.juriFilterStatus='SELESAI'; renderCurrentPage();" class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${ui.juriFilterStatus === 'SELESAI' ? 'bg-emerald-700 text-white border-emerald-800 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-400'}">
+            ✔ Sudah Dinilai (${sudahDinilaiCnt})
+          </button>
+        </div>
+        <div class="relative w-full lg:w-72">
+          <input id="juri-search-input" type="text" value="${esc(ui.juriSearchQuery || '')}"
+            oninput="ui.juriSearchQuery=this.value; updateJuriCardsGridOnly();"
+            placeholder="Cari ID, nama peserta, sekolah atau tajuk..."
+            class="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-[#111318]" />
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+          ${ui.juriSearchQuery ? `<button type="button" onclick="ui.juriSearchQuery=''; renderCurrentPage();" title="Kosongkan carian" class="absolute right-2.5 top-2 text-slate-400 hover:text-[#111318] text-xs font-bold">✕</button>` : ''}
+        </div>
+      </div>
+
+      <div id="juri-peserta-grid-wrap">
+        ${renderJuriPesertaCardsHtml(user, activePesertaList, isAkhirMode)}
+      </div>`;
+    })() : `
+      <div class="academic-card p-10 text-center text-sm text-slate-500">Tiada peserta yang ditugaskan kepada venue anda untuk pusingan ini.</div>
+    `}
+  `;
+}
+
+function renderJuriPesertaCardsHtml(user, activePesertaList, isAkhirMode) {
+  const q = (ui.juriSearchQuery || '').trim().toLowerCase();
+  const filtered = activePesertaList.filter(p => {
+    const syncedRec = (ui.juriPusingan === 'AWAL' ? p.markah_awal_juri : p.markah_akhir_juri).find(m => m.juri_id === user.id);
+    const pendingRec = getJuriPendingRecord(user.id, p.peserta_id, ui.juriPusingan);
+    const isDone = Boolean(syncedRec || pendingRec);
+    if (ui.juriFilterStatus === 'BELUM' && isDone) return false;
+    if (ui.juriFilterStatus === 'SELESAI' && !isDone) return false;
+    if (ui.juriFilterStatus === 'HADIR' && isAkhirMode && !p.hadir_akhir) return false;
+    if (q) {
+      const hay = `${p.peserta_id} ${p.nama_ketua} ${p.organisasi} ${p.tajuk} ${getKategori(p.kategori_id).nama} ${p.venue_awal_id}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    return `
+      <div class="academic-card p-8 text-center space-y-3 bg-white">
+        <div class="text-2xl">🔍</div>
+        <div class="font-heading font-bold text-sm text-[#111318]">Tiada peserta sepadan dengan penapis atau carian semasa.</div>
+        <p class="text-xs text-slate-500">Cuba tukar penapis status atau kosongkan kata kunci carian anda.</p>
+        <button type="button" onclick="ui.juriFilterStatus='ALL'; ui.juriSearchQuery=''; renderCurrentPage();" class="px-4 py-2 rounded-xl bg-[#111318] text-amber-300 text-xs font-extrabold">
+          ↺ Reset Penapis &amp; Papar Semua (${activePesertaList.length})
+        </button>
+      </div>`;
+  }
+
+  return `
       <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        ${activePesertaList.map(p => {
+        ${filtered.map(p => {
           const syncedRec = (ui.juriPusingan === 'AWAL' ? p.markah_awal_juri : p.markah_akhir_juri).find(m => m.juri_id === user.id);
           const pendingRec = getJuriPendingRecord(user.id, p.peserta_id, ui.juriPusingan);
           const venueForRound = getVenue(isAkhirMode ? (p.venue_akhir_id || 'V6') : p.venue_awal_id);
@@ -5617,11 +6363,16 @@ function renderBorangPemarkahanJuri() {
               </button>
             </div>`;
         }).join('')}
-      </div>
-    ` : `
-      <div class="academic-card p-10 text-center text-sm text-slate-500">Tiada peserta yang ditugaskan kepada venue anda untuk pusingan ini.</div>
-    `}
-  `;
+      </div>`;
+}
+
+function updateJuriCardsGridOnly() {
+  const wrap = document.getElementById('juri-peserta-grid-wrap');
+  if (!wrap) return;
+  const user = getSsoUser();
+  const activePesertaList = getJuriActivePesertaList(user);
+  wrap.innerHTML = renderJuriPesertaCardsHtml(user, activePesertaList, ui.juriPusingan === 'AKHIR');
+  refreshIcons();
 }
 
 function openJuriScoreModal(pesertaId) {
@@ -5973,6 +6724,7 @@ function renderKetuaJuriProgressPanel() {
         </div>
       </div>
       <div class="overflow-x-auto">
+        <div class="md:hidden px-4 py-1.5 bg-amber-50/70 text-[11px] font-semibold text-amber-900 border-b border-amber-200">← Leret jadual ke kanan untuk melihat semua juri →</div>
         <table class="w-full text-left text-xs">
           <thead class="bg-[#F8F7F4] text-slate-600 uppercase text-[11px] border-b border-slate-200">
             <tr>
@@ -6043,6 +6795,7 @@ function renderKetuaJuriProgressPanel() {
         </div>
       </div>
       <div class="overflow-x-auto">
+        <div class="md:hidden px-4 py-1.5 bg-amber-50/70 text-[11px] font-semibold text-amber-900 border-b border-amber-200">← Leret jadual ke kanan untuk melihat skor 50/50 →</div>
         <table class="w-full text-left text-xs">
           <thead class="bg-[#F8F7F4] text-slate-600 uppercase text-[11px] border-b border-slate-200">
             <tr>
@@ -6305,8 +7058,65 @@ function renderLiveKolokium() {
       </section>
     ` : ''}
 
-    <!-- GRID 6 VENUE YOUTUBE LIVE SERENTAK (MUTED BY DEFAULT) -->
-    <section class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <!-- MOD MOBILE KHAS (< md): PIL PENUKAR VENUE + 1 PEMAIN UTAMA BESAR -->
+    ${(() => {
+      const activeMobId = ui.liveFocusedVenueId || ui.liveMobileSelectedVenueId || state.venues[0]?.venue_id;
+      const mv = getVenue(activeMobId) || state.venues[0];
+      if (!mv) return '';
+      const mp = mv.peserta_semasa_id ? getPeserta(mv.peserta_semasa_id) : null;
+      const mChecked = Boolean(ui.checkedInVenues[mv.venue_id]);
+      const mIsLive = mv.status_venue === 'LIVE' && Boolean(mv.youtube_live_id);
+      return `
+      <section class="md:hidden space-y-3">
+        <div class="flex gap-1.5 overflow-x-auto pb-1">
+          ${state.venues.map(v => {
+            const active = v.venue_id === mv.venue_id;
+            const live = v.status_venue === 'LIVE';
+            return `
+              <button type="button" onclick="ui.liveMobileSelectedVenueId='${v.venue_id}'; renderCurrentPage();"
+                class="px-3 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap border-2 transition flex items-center gap-1.5 shrink-0 ${active ? 'bg-[#111318] text-amber-300 border-amber-400 shadow' : 'bg-white text-slate-700 border-[#E5E2DA]'}">
+                ${live ? '<span class="live-dot"></span>' : '<span>⏸</span>'}
+                <span>${v.isDewanBesar ? '★ ' : ''}${esc(v.kod)}</span>
+              </button>`;
+          }).join('')}
+        </div>
+
+        ${!focusedVenue ? `
+          <div class="rounded-2xl overflow-hidden bg-[#121621] text-white border-2 border-amber-400/70 shadow-xl">
+            <div class="video-stage-sim p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2.5 py-1 rounded text-[11px] font-bold flex items-center gap-1.5 ${mIsLive ? 'bg-red-600 text-white' : 'bg-slate-700 text-slate-200'}">
+                  ${mIsLive ? '<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span> YT LIVE' : '⏸ ' + esc(mv.status_venue)}
+                </span>
+                <span class="text-xs font-mono-code text-amber-300 font-bold">👁 ${mv.penonton} penonton</span>
+              </div>
+              <div class="p-3.5 rounded-xl bg-white/95 text-[#111318] border-l-4 border-amber-400 flex items-start gap-3">
+                ${mp ? getAvatarHtml(mp, 'w-12 h-12') : ''}
+                <div class="min-w-0">
+                  <div class="text-[11px] font-bold uppercase text-[#A16207]">${esc(mv.kod)} · ${esc(mv.lokasi)}</div>
+                  <div class="font-heading font-extrabold text-sm leading-snug mt-0.5">${mp ? esc(mp.tajuk) : 'Sesi Rehat Sementara'}</div>
+                  <div class="text-xs text-slate-600 mt-1">🎙️ ${mp ? esc(mp.nama_ketua) : 'Menunggu pembentang seterusnya'}</div>
+                </div>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" onclick="requestEnterVenue('${mv.venue_id}')" class="flex-1 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-xs shadow-md">
+                  ${mChecked ? '🔊 Buka Pemain & Aktifkan Bunyi' : '▶ Daftar Hadir & Tonton Live'}
+                </button>
+                <button type="button" onclick="copyVenueDeepLink('${mv.venue_id}')" class="px-3.5 py-3 rounded-xl bg-white/15 text-amber-300 font-bold text-xs" title="Salin pautan QR terus venue">
+                  🔗 QR
+                </button>
+              </div>
+            </div>
+            <div class="px-4 py-3 bg-[#0D1018] border-t border-white/10 text-xs text-slate-300">
+              <strong class="text-amber-300">Aturcara Semasa:</strong> ${esc((mv.aturcara || []).find(a => a.status === 'SEMASA')?.perkara || 'Sila rujuk papan aturcara')}
+            </div>
+          </div>
+        ` : ''}
+      </section>`;
+    })()}
+
+    <!-- GRID 6 VENUE YOUTUBE LIVE SERENTAK (DESKTOP md+ · MUTED BY DEFAULT) -->
+    <section class="hidden md:grid md:grid-cols-2 lg:grid-cols-3 gap-4">
       ${state.venues.map(v => {
         const p = v.peserta_semasa_id ? getPeserta(v.peserta_semasa_id) : null;
         const isFocused = ui.liveFocusedVenueId === v.venue_id;
@@ -6353,9 +7163,12 @@ function renderLiveKolokium() {
                 <div class="font-heading font-bold text-xs text-white truncate">${esc(v.nama)} (${esc(v.lokasi)})</div>
                 <div class="text-[11px] text-slate-400 truncate">${esc((v.aturcara || []).find(a => a.status === 'SEMASA')?.perkara || 'Aturcara sedang berlangsung')}</div>
               </div>
-              <span class="text-[11px] font-bold shrink-0 ${isFocused ? 'text-amber-300' : 'text-amber-300/85'}">
-                ${isFocused ? '🔊 Fokus' : (checkedIn ? 'Dengar →' : 'Daftar Hadir →')}
-              </span>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="event.stopPropagation(); copyVenueDeepLink('${v.venue_id}');" title="Salin Pautan QR Terus ke ${esc(v.kod)}" class="px-2 py-1 rounded bg-white/10 hover:bg-amber-400 hover:text-[#111318] text-amber-300 text-[10px] font-bold transition">🔗 QR</button>
+                <span class="text-[11px] font-bold ${isFocused ? 'text-amber-300' : 'text-amber-300/85'}">
+                  ${isFocused ? '🔊 Fokus' : (checkedIn ? 'Dengar →' : 'Daftar Hadir →')}
+                </span>
+              </div>
             </div>
           </div>`;
       }).join('')}
@@ -6993,6 +7806,7 @@ function renderDashboardVenueCard(v, isHero) {
                   ${KALUMPANG_SVG(14, '#111318')} ★ ${esc(v.kod)} · ${esc(v.lokasi.toUpperCase())} · ${esc(v.kategori_nama.toUpperCase())}
                 </span>
                 ${getStatusPillHtml(v.status_pembentangan)}
+                ${renderStageTimerBadgeHtml(v.venue_id, true)}
               </div>
               <h3 class="font-heading font-extrabold text-xl sm:text-2xl text-white leading-snug">
                 ${p ? esc(p.tajuk) : 'Tiada Pembentangan Aktif (Sesi Rehat)'}
@@ -7026,7 +7840,10 @@ function renderDashboardVenueCard(v, isHero) {
             <span class="font-mono-code text-[11px] font-extrabold text-[#A16207]">${esc(v.kod)} · ${esc(v.lokasi)}</span>
             <div class="text-[11px] text-slate-500 font-semibold">${esc(v.kategori_nama)}</div>
           </div>
-          ${getStatusPillHtml(v.status_pembentangan)}
+          <div class="flex flex-wrap items-center justify-end gap-1.5">
+            ${renderStageTimerBadgeHtml(v.venue_id, false)}
+            ${getStatusPillHtml(v.status_pembentangan)}
+          </div>
         </div>
         <div class="flex items-start gap-3 pt-1">
           ${p ? getAvatarHtml(p, 'w-12 h-12') : ''}
@@ -7109,6 +7926,9 @@ function renderUrusetiaWorkspace() {
         </div>
       ` : ''}
     </div>
+
+    <!-- BAR KAWALAN PENTAS BERSEPADU & PEMASA PENTAS (PAKEJ C · KEKAL DI ATAS SEMUA TAB) -->
+    ${renderUrusetiaUnifiedStageBar(v, venueFinalisBelum.length)}
 
     <!-- 5 Sub-Tab Khusus Urusetia Venue -->
     <div class="flex flex-wrap gap-2">
@@ -7291,8 +8111,14 @@ function renderUrusetiaWorkspace() {
             </div>
             <p class="text-xs text-slate-300">Penjurian Pusingan Akhir pada ruangan <strong>Juri Finalis</strong> hanya akan terbuka sebaik anda mengesahkan kehadiran finalis di bawah.</p>
           </div>
-          <form onsubmit="handleCounterFinalistCodeSubmit(event, '${v.venue_id}')" class="lg:col-span-6 bg-white/5 border border-white/15 rounded-xl p-4 space-y-2">
-            <div class="text-xs font-bold text-amber-300">Sahkan Terus di Kaunter Urusetia (Taip ID Finalis Disahkan):</div>
+          <form onsubmit="handleCounterFinalistCodeSubmit(event, '${v.venue_id}')" class="lg:col-span-6 bg-white/5 border border-white/15 rounded-xl p-4 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs font-bold text-amber-300">Sahkan Terus di Kaunter Urusetia (Taip ID atau Imbas QR):</div>
+              <button type="button" onclick="openUrusetiaQrScannerModal('${v.venue_id}')" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] text-[11px] font-extrabold flex items-center gap-1 shadow">
+                <span>📷</span>
+                <span>Imbas QR Finalis</span>
+              </button>
+            </div>
             <div class="flex gap-2">
               <input id="urusetia-fin-id" required type="text" placeholder="Contoh: ${esc(venueFinalisBelum[0]?.peserta_id || 'KOL27-IN-002')}" class="flex-1 px-3 py-2 rounded-lg bg-[#111318] border border-white/25 text-white font-mono-code text-xs uppercase focus:outline-none focus:border-amber-400" />
               <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#111318] font-extrabold text-xs whitespace-nowrap">✔ Sahkan Hadir</button>
@@ -7381,10 +8207,10 @@ function renderUrusetiaWorkspace() {
             <h3 class="font-heading font-bold text-sm">Log Kehadiran Pengunjung Awam — ${esc(v.nama)} (${venueKehadiran.length} Orang)</h3>
             <p class="text-[11px] text-slate-300">Direkodkan secara automatik apabila pengunjung mengisi borang popup kehadiran untuk menonton YouTube Live venue ini.</p>
           </div>
-          <button onclick="showToast('Simulasi: Senarai kehadiran ${esc(v.kod)} dieksport ke CSV!')" class="px-3.5 py-1.5 rounded-lg bg-amber-400 text-[#111318] text-xs font-extrabold">⬇ Eksport CSV</button>
+          <button type="button" onclick="exportKehadiranVenueCsv('${v.venue_id}')" class="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] text-xs font-extrabold transition">⬇ Eksport CSV (${venueKehadiran.length})</button>
         </div>
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
+          <table class="mobile-stacked-table w-full text-left text-xs">
             <thead class="bg-[#F8F7F4] text-slate-600 uppercase text-[11px] border-b border-slate-200">
               <tr>
                 <th class="px-4 py-3">Masa</th>
@@ -7397,14 +8223,14 @@ function renderUrusetiaWorkspace() {
             <tbody class="divide-y divide-slate-100">
               ${venueKehadiran.length ? venueKehadiran.map(k => `
                 <tr class="bg-white">
-                  <td class="px-4 py-3 font-mono-code text-slate-500 whitespace-nowrap">${esc(k.masa)}</td>
-                  <td class="px-4 py-3">
+                  <td data-label="Masa" class="px-4 py-3 font-mono-code text-slate-500 whitespace-nowrap">${esc(k.masa)}</td>
+                  <td data-label="Pengunjung" class="px-4 py-3">
                     <div class="font-bold text-[#111318]">${esc(k.nama)}</div>
                     <div class="text-[11px] font-mono-code text-slate-500">${esc(k.email)}</div>
                   </td>
-                  <td class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-950 font-semibold">${esc(k.kategori)}</span></td>
-                  <td class="px-4 py-3 text-slate-700">${k.organisasi ? `${k.kod_org ? `<span class="font-mono-code text-[10px] font-bold text-[#A16207]">${esc(k.kod_org)}</span> · ` : ''}${esc(k.organisasi)}` : '<span class="text-slate-400">— (Orang Awam)</span>'}</td>
-                  <td class="px-4 py-3 whitespace-nowrap text-xs font-semibold text-slate-700">${esc(k.daerah || '—')}, <span class="text-[#A16207]">${esc(k.negeri || '—')}</span></td>
+                  <td data-label="Kategori" class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-950 font-semibold">${esc(k.kategori)}</span></td>
+                  <td data-label="Organisasi" class="px-4 py-3 text-slate-700">${k.organisasi ? `${k.kod_org ? `<span class="font-mono-code text-[10px] font-bold text-[#A16207]">${esc(k.kod_org)}</span> · ` : ''}${esc(k.organisasi)}` : '<span class="text-slate-400">— (Orang Awam)</span>'}</td>
+                  <td data-label="Daerah & Negeri" class="px-4 py-3 whitespace-nowrap text-xs font-semibold text-slate-700">${esc(k.daerah || '—')}, <span class="text-[#A16207]">${esc(k.negeri || '—')}</span></td>
                 </tr>
               `).join('') : `<tr><td colspan="5" class="px-4 py-8 text-center text-slate-500">Belum ada rekod kehadiran pengunjung bagi venue ini.</td></tr>`}
             </tbody>
@@ -7413,6 +8239,279 @@ function renderUrusetiaWorkspace() {
       </div>
     ` : ''}
   </div>`;
+}
+
+// ==========================================================================
+// PAKEJ C: PEMASA PENTAS (STAGE TIMER), BAR KAWALAN BERSEPADU & PENGIMBAS QR FINALIS
+// ==========================================================================
+function getVenueTimer(venueId) {
+  if (!ui.stageTimers[venueId]) {
+    ui.stageTimers[venueId] = { mode: 'BENTANG', totalSec: 600, remainingSec: 600, running: false };
+  }
+  return ui.stageTimers[venueId];
+}
+
+function formatTimerMMSS(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const mm = Math.floor(s / 60);
+  const ss = s % 60;
+  return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
+
+function renderStageTimerBadgeHtml(venueId, darkSurface = false) {
+  const t = getVenueTimer(venueId);
+  if (!t.running && t.remainingSec === t.totalSec) return '';
+  const urgent = t.remainingSec <= 60;
+  const modeLbl = t.mode === 'QA' ? 'Q&A' : 'BENTANG';
+  const cls = urgent
+    ? 'bg-red-600 text-white border-red-400 animate-pulse'
+    : darkSurface
+      ? 'bg-amber-400/20 text-amber-200 border-amber-400/50'
+      : 'bg-[#111318] text-amber-300 border-[#111318]';
+  return `<span data-stage-timer-badge="${esc(venueId)}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono-code text-[11px] font-extrabold whitespace-nowrap ${cls}">
+    <span>⏱</span>
+    <span data-stage-timer-display="${esc(venueId)}">${formatTimerMMSS(t.remainingSec)}</span>
+    <span class="text-[9px] font-sans uppercase opacity-90">${modeLbl}</span>
+  </span>`;
+}
+
+function renderUrusetiaUnifiedStageBar(v, pendingFinalisCount) {
+  const t = getVenueTimer(v.venue_id);
+  const curP = v.peserta_semasa_id ? getPeserta(v.peserta_semasa_id) : null;
+  const pct = t.totalSec > 0 ? Math.max(0, Math.min(100, Math.round((t.remainingSec / t.totalSec) * 100))) : 0;
+  const isUrgent = t.remainingSec <= 60;
+
+  return `
+  <div id="urusetia-stage-bar" class="academic-card overflow-hidden border-2 border-[#111318] bg-[#111318] text-white">
+    <div class="perak-tristripe"></div>
+    <div class="p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      <!-- Kiri: Status Pembentang Semasa -->
+      <div class="flex items-center gap-3 min-w-0">
+        ${curP ? getAvatarHtml(curP, 'w-12 h-12 shrink-0') : `<div class="w-12 h-12 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-amber-300 shrink-0 font-bold">⏸</div>`}
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-amber-300">Kawalan Pentas Pantas · ${esc(v.kod)}</span>
+            ${getStatusPillHtml(v.status_pembentangan)}
+          </div>
+          <div class="font-heading font-bold text-sm text-white truncate mt-0.5">
+            ${curP ? `${esc(curP.nama_ketua)} — ${esc(curP.tajuk)}` : 'Tiada pembentang aktif (Sesi Rehat)'}
+          </div>
+        </div>
+      </div>
+
+      <!-- Tengah: Pemasa Pentas (Stage Timer 10m Bentang / 5m Q&A) -->
+      <div class="flex flex-wrap items-center gap-2.5 bg-white/5 border border-white/15 rounded-xl px-3.5 py-2.5 shrink-0">
+        <div class="min-w-[82px]">
+          <div class="text-[9px] font-bold uppercase tracking-wider ${isUrgent ? 'text-red-300' : 'text-amber-300'}">
+            ⏱ ${t.mode === 'QA' ? 'PEMASA Q&A' : 'PEMASA BENTANG'}
+          </div>
+          <div data-stage-timer-display="${esc(v.venue_id)}" class="font-mono-code text-2xl font-extrabold leading-none mt-0.5 ${isUrgent ? 'text-red-400 animate-pulse' : 'text-white'}">
+            ${formatTimerMMSS(t.remainingSec)}
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" onclick="setVenueTimerPreset('${v.venue_id}', 'BENTANG', 600)" class="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition ${t.mode === 'BENTANG' && t.running ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 hover:bg-white/20 text-amber-200'}">10m Bentang</button>
+          <button type="button" onclick="setVenueTimerPreset('${v.venue_id}', 'QA', 300)" class="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition ${t.mode === 'QA' && t.running ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 hover:bg-white/20 text-amber-200'}">5m Q&amp;A</button>
+          <button type="button" id="btn-stage-timer-toggle-${esc(v.venue_id)}" onclick="toggleVenueTimer('${v.venue_id}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition ${t.running ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-[#111318]'}">
+            ${t.running ? '⏸ Jeda' : '▶ Mula'}
+          </button>
+          <button type="button" onclick="resetVenueTimer('${v.venue_id}')" title="Set semula pemasa" class="px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 text-[11px] font-bold">↺</button>
+        </div>
+      </div>
+
+      <!-- Kanan: Butang Pentas + Imbas QR Finalis -->
+      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+        <button type="button" onclick="updateVenueStatus('${v.venue_id}', 'LIVE', 'MEMBENTANG')" class="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-extrabold transition">▶ Bentang</button>
+        <button type="button" onclick="updateVenueStatus('${v.venue_id}', 'LIVE', 'SOAL_JAWAB')" class="px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] text-[11px] font-extrabold transition">💬 Q&amp;A</button>
+        <button type="button" onclick="advanceNextPresenter('${v.venue_id}')" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition">⏭ Seterusnya</button>
+        <button type="button" onclick="openUrusetiaQrScannerModal('${v.venue_id}')" class="px-3 py-2 rounded-lg bg-white text-[#111318] hover:bg-amber-100 text-[11px] font-extrabold transition flex items-center gap-1 shadow">
+          <span>📷 Imbas QR</span>
+          ${pendingFinalisCount > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-red-600 text-white font-mono-code text-[10px]">${pendingFinalisCount}</span>` : ''}
+        </button>
+      </div>
+    </div>
+    <div class="w-full h-1.5 bg-white/10">
+      <div data-stage-timer-bar="${esc(v.venue_id)}" class="h-full transition-all duration-500 ${isUrgent ? 'bg-red-500' : 'bg-amber-400'}" style="width:${pct}%"></div>
+    </div>
+  </div>`;
+}
+
+function setVenueTimerPreset(venueId, mode, seconds) {
+  const t = getVenueTimer(venueId);
+  t.mode = mode;
+  t.totalSec = seconds;
+  t.remainingSec = seconds;
+  t.running = true;
+  const v = getVenue(venueId);
+  if (v) {
+    v.status_live = 'LIVE';
+    v.status_pembentangan = mode === 'QA' ? 'SOAL_JAWAB' : 'MEMBENTANG';
+  }
+  showToast(`⏱ Pemasa ${mode === 'QA' ? '5 minit Q&A' : '10 minit Pembentangan'} dimulakan untuk ${v ? v.kod : venueId}!`);
+  renderCurrentPage();
+  if (ui.ledModeOpen) renderLedOverlay();
+}
+
+function toggleVenueTimer(venueId) {
+  const t = getVenueTimer(venueId);
+  if (t.remainingSec <= 0) t.remainingSec = t.totalSec;
+  t.running = !t.running;
+  showToast(t.running ? `▶ Pemasa pentas disambung (${formatTimerMMSS(t.remainingSec)}).` : `⏸ Pemasa pentas dijeda pada ${formatTimerMMSS(t.remainingSec)}.`);
+  renderCurrentPage();
+  if (ui.ledModeOpen) renderLedOverlay();
+}
+
+function resetVenueTimer(venueId) {
+  const t = getVenueTimer(venueId);
+  t.remainingSec = t.totalSec;
+  t.running = false;
+  showToast(`↺ Pemasa pentas ditetapkan semula ke ${formatTimerMMSS(t.totalSec)}.`);
+  renderCurrentPage();
+  if (ui.ledModeOpen) renderLedOverlay();
+}
+
+function syncStageTimerDom(venueId) {
+  const t = ui.stageTimers[venueId];
+  if (!t) return;
+  const formatted = formatTimerMMSS(t.remainingSec);
+  const pct = t.totalSec > 0 ? Math.max(0, Math.min(100, Math.round((t.remainingSec / t.totalSec) * 100))) : 0;
+  const urgent = t.remainingSec <= 60;
+  document.querySelectorAll(`[data-stage-timer-display="${venueId}"]`).forEach(el => {
+    el.textContent = formatted;
+    if (urgent) {
+      el.classList.add('text-red-400', 'animate-pulse');
+    } else {
+      el.classList.remove('text-red-400', 'animate-pulse');
+    }
+  });
+  document.querySelectorAll(`[data-stage-timer-bar="${venueId}"]`).forEach(el => {
+    el.style.width = `${pct}%`;
+    el.className = `h-full transition-all duration-500 ${urgent ? 'bg-red-500' : 'bg-amber-400'}`;
+  });
+}
+
+function tickStageTimers() {
+  Object.keys(ui.stageTimers || {}).forEach(venueId => {
+    const t = ui.stageTimers[venueId];
+    if (!t || !t.running) return;
+    if (t.remainingSec > 0) {
+      t.remainingSec -= 1;
+      syncStageTimerDom(venueId);
+      if (t.remainingSec === 60) {
+        const v = getVenue(venueId);
+        showToast(`⚠ Baki 1 minit (${t.mode === 'QA' ? 'Q&A' : 'Pembentangan'}) bagi ${v ? v.kod : venueId}!`, 'warn');
+      }
+      if (t.remainingSec === 0) {
+        t.running = false;
+        const v = getVenue(venueId);
+        showToast(`⏰ Masa ${t.mode === 'QA' ? 'Sesi Q&A' : 'Pembentangan'} bagi ${v ? v.kod : venueId} telah TAMAT!`, 'error');
+        if (ui.currentPage === 'urusetia' || (ui.currentPage === 'admin' && ui.adminPanelTab === 'operasi')) {
+          renderCurrentPage();
+        }
+      }
+    }
+  });
+}
+
+function openUrusetiaQrScannerModal(venueId) {
+  const v = getVenue(venueId);
+  if (!v) return;
+  const allFinalis = state.peserta.filter(p => isPesertaFinalist(p));
+  const awaiting = allFinalis
+    .filter(p => !p.hadir_akhir)
+    .sort((a, b) => (b.lapor_diri_akhir ? 1 : 0) - (a.lapor_diri_akhir ? 1 : 0));
+
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="kalumpang-pattern-dark text-white p-5 flex items-center justify-between gap-3">
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Kaunter Imbasan Kamera · ${esc(v.kod)} (${esc(v.lokasi)})</div>
+        <h3 class="font-heading font-extrabold text-base">📷 Pengimbas QR Kehadiran Finalis</h3>
+      </div>
+      <button type="button" onclick="closeModal()" class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold">✕</button>
+    </div>
+
+    <div class="p-5 space-y-4">
+      <!-- Viewfinder Kamera Simulasi -->
+      <div id="qr-scanner-viewfinder" class="relative rounded-2xl bg-[#0D1017] border-2 border-[#111318] overflow-hidden h-48 flex flex-col items-center justify-center text-center p-4">
+        <div class="absolute inset-4 border-2 border-dashed border-amber-400/50 rounded-xl pointer-events-none"></div>
+        <div class="absolute top-3 left-3 w-5 h-5 border-t-4 border-l-4 border-amber-400 rounded-tl-md"></div>
+        <div class="absolute top-3 right-3 w-5 h-5 border-t-4 border-r-4 border-amber-400 rounded-tr-md"></div>
+        <div class="absolute bottom-3 left-3 w-5 h-5 border-b-4 border-l-4 border-amber-400 rounded-bl-md"></div>
+        <div class="absolute bottom-3 right-3 w-5 h-5 border-b-4 border-r-4 border-amber-400 rounded-br-md"></div>
+        <div class="qr-scan-laser"></div>
+
+        <div id="qr-scanner-status" class="relative z-10 space-y-1.5">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> KAMERA SEDIA MENGIMBAS SLIP QR FINALIS
+          </div>
+          <p class="text-xs text-slate-300 max-w-sm">Halakan kod QR pada Slip Finalis peserta ke bingkai kamera, atau klik kad simulasi di bawah untuk menguji imbasan serta-merta.</p>
+        </div>
+      </div>
+
+      <!-- Senarai Simulasi Imbas QR 1-Klik bagi Finalis Menunggu -->
+      <div class="space-y-2">
+        <div class="text-xs font-extrabold text-[#111318]">Simulasi Imbasan QR Pantas (Finalis Menunggu Pengesahan: ${awaiting.length}):</div>
+        ${awaiting.length ? `
+          <div class="grid sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+            ${awaiting.map(p => `
+              <button type="button" onclick="triggerSimulatedQrScan('${p.peserta_id}', '${v.venue_id}')"
+                class="p-3 rounded-xl border-2 text-left transition flex items-center justify-between gap-2 ${p.lapor_diri_akhir ? 'border-sky-400 bg-sky-50 hover:bg-sky-100' : 'border-slate-200 bg-[#F8F7F4] hover:border-amber-400 hover:bg-amber-50'}">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-mono-code text-[11px] font-extrabold text-[#A16207]">${esc(p.peserta_id)}</span>
+                    ${p.lapor_diri_akhir ? '<span class="px-1.5 py-0.2 rounded bg-sky-600 text-white text-[9px] font-bold">LAPOR DIRI</span>' : ''}
+                  </div>
+                  <div class="font-bold text-xs text-[#111318] truncate">${esc(p.nama_ketua)}</div>
+                  <div class="text-[10px] text-slate-500 truncate">${esc(p.organisasi)}</div>
+                </div>
+                <span class="px-2.5 py-1.5 rounded-lg bg-[#111318] text-amber-300 text-[10px] font-extrabold shrink-0">📷 Imbas</span>
+              </button>
+            `).join('')}
+          </div>
+        ` : `
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold">
+            ${allFinalis.length ? '✔ Semua finalis yang disahkan Ketua Juri telah disahkan hadir!' : '⏳ Belum ada kategori finalis yang disahkan Ketua Juri.'}
+          </div>
+        `}
+      </div>
+
+      <!-- Fallback Imbasan / Taip Kod Manual -->
+      <form onsubmit="handleQrScanManualSubmit(event, '${v.venue_id}')" class="pt-3 border-t border-slate-200 flex gap-2">
+        <input id="qr-scan-manual-input" type="text" required placeholder="Atau taip / tampal kod QR (cth: KOL27-IN-003)" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 font-mono-code text-xs uppercase focus:outline-none focus:ring-2 focus:ring-amber-400" />
+        <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold whitespace-nowrap">✔ Sahkan Kod</button>
+      </form>
+    </div>
+  `);
+}
+
+function triggerSimulatedQrScan(pesertaId, venueId) {
+  const statusEl = document.getElementById('qr-scanner-status');
+  if (statusEl) {
+    statusEl.innerHTML = `
+      <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500 text-[#111318] text-xs font-extrabold shadow-lg">
+        <span>✔ QR DIKESAN:</span>
+        <span class="font-mono-code">${esc(pesertaId)}</span>
+      </div>
+      <div class="text-xs text-emerald-300 font-bold">Mengesahkan kehadiran &amp; membuka kunci penjurian finalis...</div>`;
+  }
+  setTimeout(() => {
+    closeModal();
+    confirmFinalistPresence(pesertaId, venueId, 'IMBASAN_QR_URUSETIA');
+  }, 380);
+}
+
+function handleQrScanManualSubmit(e, venueId) {
+  e.preventDefault();
+  const raw = (document.getElementById('qr-scan-manual-input')?.value || '').trim().toUpperCase();
+  const match = raw.match(/KOL\d{2}-[A-Z0-9]+-\d+/i);
+  const pid = match ? match[0].toUpperCase() : raw;
+  const p = getPeserta(pid);
+  if (!p) {
+    showToast(`Kod QR / ID "${pid}" tidak ditemui dalam senarai peserta.`, 'error');
+    return;
+  }
+  triggerSimulatedQrScan(p.peserta_id, venueId);
 }
 
 function saveVenueYoutubeLink(e, venueId) {
@@ -7715,6 +8814,7 @@ function renderLedOverlay() {
                   <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs sm:text-sm font-bold ${v6.status_pembentangan === 'MEMBENTANG' ? 'bg-red-600 text-white' : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'}">
                     ${v6.status_pembentangan === 'MEMBENTANG' ? '<span class="w-2.5 h-2.5 rounded-full bg-white animate-pulse"></span> SEDANG MEMBENTANG' : esc(v6.status_pembentangan.replace('_', ' '))}
                   </span>
+                  ${renderStageTimerBadgeHtml(v6.venue_id, true)}
                 </div>
                 <h3 class="font-heading font-extrabold text-xl sm:text-3xl text-white leading-tight">${p6 ? esc(p6.tajuk) : 'Sesi Rehat / Persediaan Dewan Besar'}</h3>
                 <p class="text-base sm:text-lg text-amber-300 font-bold">${p6 ? `${esc(p6.nama_ketua)} <span class="text-slate-300 font-medium">· ${esc(p6.organisasi)}</span>` : ''}</p>
@@ -7789,6 +8889,7 @@ function startLedClock() {
   setInterval(() => {
     updateLedClockNow();
     updateHomeCountdownClock();
+    tickStageTimers();
   }, 1000);
 }
 
@@ -8654,28 +9755,28 @@ function renderKuPesertaRowsHtml() {
 
     return `
       <tr class="${p.status_semakan === 'DIBATALKAN' ? 'bg-red-50/40' : 'bg-white'} hover:bg-amber-50/40 transition">
-        <td class="px-4 py-3 whitespace-nowrap">
+        <td data-label="ID & Kategori" class="px-4 py-3 whitespace-nowrap">
           <div class="font-mono-code text-xs font-extrabold text-[#A16207]">${esc(p.peserta_id)}</div>
           <span class="inline-block mt-0.5 px-2 py-0.5 rounded bg-[#111318] text-amber-300 font-mono-code text-[10px] font-bold">${esc(kat.kod)}</span>
         </td>
-        <td class="px-4 py-3">
+        <td data-label="Pembentang & Sekolah" class="px-4 py-3">
           <div class="font-bold ${p.status_semakan === 'DIBATALKAN' || p.status_semakan === 'TARIK_DIRI' ? 'line-through text-slate-500' : 'text-[#111318]'}">${esc(p.nama_ketua)}</div>
           <div class="text-[11px] text-slate-500">${esc(p.organisasi)}</div>
           ${p.ahli && p.ahli.length ? `<div class="text-[10px] text-slate-400">Ahli: ${esc(p.ahli.join(', '))}</div>` : ''}
         </td>
-        <td class="px-4 py-3 max-w-xs">
+        <td data-label="Tajuk Pembentangan" class="px-4 py-3 max-w-xs">
           <div class="font-semibold text-[#111318] line-clamp-2">${esc(p.tajuk)}</div>
         </td>
-        <td class="px-4 py-3 whitespace-nowrap">
+        <td data-label="Venue & Giliran" class="px-4 py-3 whitespace-nowrap">
           <div class="font-mono-code font-bold text-xs text-[#111318]">${esc(v ? v.kod : p.venue_awal_id)}</div>
           <div class="text-[10px] text-slate-500">Giliran #${p.giliran_awal || '-'}</div>
         </td>
-        <td class="px-4 py-3 max-w-[230px]">
+        <td data-label="Status Semakan" class="px-4 py-3 max-w-[230px]">
           <span class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold whitespace-nowrap ${stMeta.badge}">${stMeta.icon} ${esc(stMeta.label)}</span>
           ${p.layak_akhir ? `<div class="text-[10px] font-bold text-amber-800 mt-0.5">★ Finalis ${p.hadir_akhir ? '(✔ Hadir)' : ''}</div>` : ''}
           ${p.catatan_status ? `<div class="text-[10px] mt-1 leading-snug ${p.status_semakan === 'DIBATALKAN' ? 'text-red-700 font-semibold' : p.status_semakan === 'PERLU_KEMASKINI' ? 'text-sky-800 font-semibold' : 'text-slate-600'} line-clamp-2">${esc(p.catatan_status)}</div>` : ''}
         </td>
-        <td class="px-4 py-3 whitespace-nowrap text-right">
+        <td data-label="Tindakan" class="px-4 py-3 whitespace-nowrap text-right">
           <button onclick="openKuEditPesertaModal('${p.peserta_id}')" class="px-3 py-1.5 rounded-lg bg-[#111318] hover:bg-neutral-800 text-amber-300 text-[11px] font-extrabold transition">
             ✎ Pembetulan
           </button>
@@ -8710,7 +9811,7 @@ function renderKuPesertaTab() {
         <option value="TARIK_DIRI" ${ui.kuFilterStatus === 'TARIK_DIRI' ? 'selected' : ''}>Tarik Diri</option>
         <option value="DIBATALKAN" ${ui.kuFilterStatus === 'DIBATALKAN' ? 'selected' : ''}>Dibatalkan Penyertaan</option>
       </select>
-      <button onclick="showToast('Simulasi: Senarai ${state.peserta.length} peserta berdaftar dieksport ke CSV/Excel!')" class="lg:col-span-2 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] text-xs font-extrabold">⬇ Eksport CSV</button>
+      <button type="button" onclick="exportPesertaCsv()" class="lg:col-span-2 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] text-xs font-extrabold transition">⬇ Eksport CSV</button>
     </div>
 
     <!-- Jadual Senarai & Pembetulan Pendaftaran -->
@@ -8720,7 +9821,7 @@ function renderKuPesertaTab() {
         <span class="text-xs text-amber-300">Klik ✎ Pembetulan untuk sunting maklumat, status atau agihan venue</span>
       </div>
       <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs">
+        <table class="mobile-stacked-table w-full text-left text-xs">
           <thead class="bg-[#F8F7F4] text-slate-600 uppercase text-[11px] border-b border-slate-200">
             <tr>
               <th class="px-4 py-3">ID &amp; Kat</th>
@@ -8859,12 +9960,182 @@ function renderKuKeputusanTab() {
       <div class="text-xs text-amber-950">
         <strong>Paparan Langsung Keputusan &amp; Progress Penjurian:</strong> Ketua Urusetia menerima keputusan penjurian dan status kemajuan semua juri secara masa nyata untuk persediaan majlis penutupan &amp; hadiah.
       </div>
-      <button onclick="showToast('Simulasi: Laporan Rasmi Keputusan Penjurian (50/50) dieksport ke PDF/Excel!')" class="px-4 py-2 rounded-xl bg-[#111318] text-amber-300 text-xs font-extrabold shrink-0">
-        ⬇ Eksport Keputusan Rasmi (PDF/CSV)
-      </button>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <button type="button" onclick="exportKeputusan5050Csv()" class="px-4 py-2 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold transition">
+          ⬇ Eksport Keputusan 50/50 (CSV)
+        </button>
+        <button type="button" onclick="exportKehadiranVenueCsv('')" class="px-3.5 py-2 rounded-xl bg-white hover:bg-amber-100 border border-[#111318] text-[#111318] text-xs font-extrabold transition">
+          ⬇ Eksport Semua Kehadiran (CSV)
+        </button>
+      </div>
     </div>
     ${renderKetuaJuriProgressPanel()}
   </div>`;
+}
+
+// ==========================================================================
+// PAKEJ C: ENJIN EKSPORT CSV SEBENAR (UTF-8 BOM MESRA EXCEL & DATA E-SIJIL)
+// ==========================================================================
+function csvEscapeCell(val) {
+  const s = String(val ?? '').replace(/\r?\n/g, ' ');
+  return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function downloadCsvFile(filename, headers, rows) {
+  const lines = [
+    headers.map(csvEscapeCell).join(','),
+    ...rows.map(r => r.map(csvEscapeCell).join(','))
+  ];
+  const csvContent = '\uFEFF' + lines.join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function exportPesertaCsv() {
+  const list = getKuFilteredPeserta();
+  if (!list.length) {
+    showToast('Tiada rekod peserta sepadan dengan penapis semasa untuk dieksport.', 'warn');
+    return;
+  }
+  const headers = [
+    'ID Peserta', 'Kategori', 'Status Semakan', 'Nama Ketua', 'Emel Ketua', 'No Telefon',
+    'Ahli Kumpulan', 'Jenis Organisasi', 'Kod Organisasi', 'Sekolah / Organisasi',
+    'Daerah / PPD', 'Negeri', 'Venue Awal', 'Giliran', 'Slot Masa',
+    'Tajuk Pembentangan', 'Akses Repositari', 'Status Finalis', 'Disahkan Hadir Akhir',
+    'Purata Awal (%)', 'Purata Akhir (%)', 'Markah Muktamad 50/50 (%)'
+  ];
+  const rows = list.map(p => {
+    const avgA = calcAvg(p.markah_awal_juri);
+    const avgF = calcAvg(p.markah_akhir_juri);
+    const fin = calcFinalScore(p);
+    return [
+      p.peserta_id,
+      getKategori(p.kategori_id).nama,
+      getStatusSemakanMeta(p.status_semakan).label,
+      p.nama_ketua,
+      p.email_ketua || '',
+      p.no_tel || '',
+      (p.ahli || []).join('; '),
+      p.jenis_org || '',
+      p.kod_org || '',
+      p.organisasi || '',
+      p.daerah || '',
+      p.negeri || '',
+      getVenue(p.venue_awal_id)?.kod || p.venue_awal_id,
+      p.giliran_awal || '',
+      p.masa_slot || '',
+      p.tajuk || '',
+      p.persetujuan_repositari || '',
+      isPesertaFinalist(p) ? 'YA (FINALIS SAH)' : 'TIDAK',
+      p.hadir_akhir ? `YA (${p.masa_hadir_akhir || ''})` : 'BELUM',
+      avgA !== null ? avgA.toFixed(2) : '',
+      avgF !== null ? avgF.toFixed(2) : '',
+      fin !== null ? fin.toFixed(2) : ''
+    ];
+  });
+  const filename = `Senarai_Peserta_${getEditionShortPrefix()}.csv`;
+  downloadCsvFile(filename, headers, rows);
+  recordAudit('EKSPORT_CSV', 'EKSPORT_PESERTA', `Mengeksport ${rows.length} rekod peserta ke fail ${filename}.`);
+  showToast(`⬇ Fail "${filename}" (${rows.length} peserta) berjaya dimuat turun!`);
+}
+
+function exportKeputusan5050Csv() {
+  const wA = state.edisiAktif.berat_awal_pct || 50;
+  const wF = state.edisiAktif.berat_akhir_pct || 50;
+  const headers = [
+    'Kategori', 'Kedudukan', 'ID Peserta', 'Nama Ketua', 'Organisasi', 'Negeri',
+    'Tajuk Pembentangan', 'Bil Juri Awal', 'Purata Awal (100%)', `Wajaran Awal (${wA}%)`,
+    'Status Finalis', 'Bil Juri Akhir', 'Purata Akhir (100%)', `Wajaran Akhir (${wF}%)`,
+    'Markah Muktamad (50/50)', 'Status Pengesahan Ketua Juri'
+  ];
+  const rows = [];
+  state.kategori.forEach(kat => {
+    const confirmedFin = isKategoriFinalisConfirmed(kat.kategori_id);
+    const items = state.peserta
+      .filter(p => p.kategori_id === kat.kategori_id && p.status_semakan !== 'TARIK_DIRI' && p.status_semakan !== 'DIBATALKAN')
+      .map(p => ({
+        p,
+        avgA: calcAvg(p.markah_awal_juri),
+        avgF: calcAvg(p.markah_akhir_juri),
+        fin: calcFinalScore(p)
+      }))
+      .sort((a, b) => (b.fin ?? b.avgA ?? -1) - (a.fin ?? a.avgA ?? -1));
+
+    items.forEach((it, idx) => {
+      const p = it.p;
+      const wAwalVal = it.avgA !== null ? (it.avgA * (wA / 100)).toFixed(2) : '';
+      const wAkhirVal = it.avgF !== null ? (it.avgF * (wF / 100)).toFixed(2) : '';
+      rows.push([
+        kat.nama,
+        idx + 1,
+        p.peserta_id,
+        p.nama_ketua,
+        p.organisasi,
+        p.negeri || '',
+        p.tajuk,
+        (p.markah_awal_juri || []).length,
+        it.avgA !== null ? it.avgA.toFixed(2) : '',
+        wAwalVal,
+        isPesertaFinalist(p) ? 'FINALIS SAH' : (p.layak_akhir ? 'CALON FINALIS' : 'PESERTA'),
+        (p.markah_akhir_juri || []).length,
+        it.avgF !== null ? it.avgF.toFixed(2) : '',
+        wAkhirVal,
+        it.fin !== null ? it.fin.toFixed(2) : '',
+        confirmedFin ? 'DISAHKAN KETUA JURI' : 'MENUNGGU PENGESAHAN'
+      ]);
+    });
+  });
+
+  const filename = `Keputusan_50_50_${getEditionShortPrefix()}.csv`;
+  downloadCsvFile(filename, headers, rows);
+  recordAudit('EKSPORT_CSV', 'EKSPORT_KEPUTUSAN', `Mengeksport laporan keputusan 50/50 (${rows.length} rekod) ke fail ${filename}.`);
+  showToast(`⬇ Fail "${filename}" (${rows.length} rekod penjurian 50/50) berjaya dimuat turun!`);
+}
+
+function exportKehadiranVenueCsv(venueId) {
+  const list = venueId
+    ? state.kehadiranVenue.filter(k => k.venue_id === venueId)
+    : state.kehadiranVenue;
+  if (!list.length) {
+    showToast('Tiada rekod kehadiran pengunjung untuk dieksport buat masa ini.', 'warn');
+    return;
+  }
+  const headers = [
+    'ID Rekod', 'Kod Venue', 'Nama Venue', 'Masa Daftar', 'Nama Penuh Pengunjung',
+    'Emel', 'Kategori Pengunjung', 'Kod Organisasi', 'Sekolah / PPD / JPN / Organisasi',
+    'Daerah / PPD', 'Negeri', 'No Siri e-Sijil'
+  ];
+  const prefix = getEditionShortPrefix();
+  const rows = list.map(k => {
+    const v = getVenue(k.venue_id);
+    const serial = `SIJ-${prefix}-${String(k.id || '001').replace(/\D/g, '').padStart(3, '0')}`;
+    return [
+      k.id || '',
+      v?.kod || k.venue_id,
+      v?.nama || k.venue_id,
+      k.masa || '',
+      k.nama || '',
+      k.email || '',
+      k.kategori || '',
+      k.kod_org || '',
+      k.organisasi || 'Orang Awam / Ibu Bapa',
+      k.daerah || '',
+      k.negeri || '',
+      serial
+    ];
+  });
+  const tag = venueId ? (getVenue(venueId)?.kod || venueId).replace(/\s+/g, '_') : 'SEMUA_VENUE';
+  const filename = `Kehadiran_${tag}_${prefix}.csv`;
+  downloadCsvFile(filename, headers, rows);
+  recordAudit('EKSPORT_CSV', 'EKSPORT_KEHADIRAN', `Mengeksport ${rows.length} rekod kehadiran (${tag}) ke fail ${filename} untuk penjanaan e-Sijil.`);
+  showToast(`⬇ Fail "${filename}" (${rows.length} rekod kehadiran e-Sijil) berjaya dimuat turun!`);
 }
 
 // ==========================================================================
@@ -8939,6 +10210,9 @@ function renderSuperAdmin() {
       </div>
     </div>
 
+    <!-- SEMAKAN KESEDIAAN PRA-MAJLIS SUPER ADMIN (PAKEJ C · PRE-FLIGHT CHECKLIST) -->
+    ${renderPreFlightReadinessCard()}
+
     ${ui.adminPanelTab === 'users' ? renderAdminUsersAndJuryTab(staffUsers) : ''}
     ${ui.adminPanelTab === 'venues' ? renderAdminVenuesKategoriTab() : ''}
     ${ui.adminPanelTab === 'operasi' ? renderUrusetiaWorkspace() : ''}
@@ -8947,6 +10221,123 @@ function renderSuperAdmin() {
     ${ui.adminPanelTab === 'news' ? renderNews(true) : ''}
     ${ui.adminPanelTab === 'edisi' ? renderAdminEdisiAndAuditTab() : ''}
   </div>`;
+}
+
+function evaluatePreFlightChecklist() {
+  const ed = state.edisiAktif || {};
+  const totalVenues = state.venues.length;
+  const ytReady = state.venues.filter(v => (v.youtube_live_id || '').trim() && (v.youtube_live_url || '').trim()).length;
+
+  const panelMap = state.panelJuriVenue || {};
+  const venuesWithMinJudges = state.venues.filter(v => (panelMap[`AWAL_${v.venue_id}`] || []).length >= 2).length;
+  const finalPanelCount = Object.keys(panelMap).filter(k => k.startsWith('AKHIR_') && (panelMap[k] || []).length >= 2).length;
+
+  const pendingReg = state.peserta.filter(p => p.status_semakan === 'MENUNGGU' || p.status_semakan === 'PERLU_KEMASKINI').length;
+
+  const activeKats = state.kategori.filter(k => state.peserta.some(p => p.kategori_id === k.kategori_id));
+  const confirmedFinKats = activeKats.filter(k => isKategoriFinalisConfirmed(k.kategori_id)).length;
+
+  const hasCountdown = Boolean((ed.tarikh_mula_iso || ed.tarikh_tutup_iso || ed.tarikh_hari_akhir_iso || '').trim());
+  const fasaCnt = (ed.garis_masa || []).length;
+  const docsCnt = (state.dokumenRasmi || []).length;
+  const scheduleOk = hasCountdown && fasaCnt >= 3 && docsCnt >= 2;
+
+  return [
+    {
+      id: 'yt',
+      title: 'Pautan YouTube Live (Unlisted) Semua Venue',
+      ok: totalVenues > 0 && ytReady === totalVenues,
+      detail: `${ytReady} / ${totalVenues} venue mempunyai URL YouTube Live sah`,
+      actionLabel: 'Semak Venue →',
+      actionJs: "navigate('admin_venues')"
+    },
+    {
+      id: 'juri',
+      title: 'Pelantikan Panel Juri (Min. 2 Juri/Venue)',
+      ok: venuesWithMinJudges >= Math.min(2, totalVenues) && finalPanelCount >= 1,
+      detail: `${venuesWithMinJudges}/${totalVenues} panel Awal (≥2 juri) · ${finalPanelCount} panel Akhir aktif`,
+      actionLabel: 'Urus Panel Juri →',
+      actionJs: "ui.adminRegTab='juri'; navigate('admin_users')"
+    },
+    {
+      id: 'reg',
+      title: 'Semakan Pendaftaran Peserta Tertangguh',
+      ok: pendingReg === 0,
+      detail: pendingReg === 0
+        ? `Semua ${state.peserta.length} penyertaan telah disemak`
+        : `${pendingReg} peserta masih berstatus Menunggu / Perlu Dikemaskini`,
+      actionLabel: 'Semak Peserta →',
+      actionJs: "ui.kuTab='peserta'; ui.kuFilterStatus='MENUNGGU'; navigate('admin_urusetia')"
+    },
+    {
+      id: 'finalis',
+      title: 'Pengesahan Keputusan Finalis (Ketua Juri)',
+      ok: activeKats.length > 0 && confirmedFinKats === activeKats.length,
+      detail: `${confirmedFinKats} / ${activeKats.length} kategori aktif telah disahkan senarai finalis`,
+      actionLabel: 'Buka Moderasi →',
+      actionJs: "ui.adminModerasiSubTab='tindakan'; navigate('admin_moderasi')"
+    },
+    {
+      id: 'schedule',
+      title: 'Jadual Countdown, Garis Masa & Dokumen Rasmi',
+      ok: scheduleOk,
+      detail: `Countdown: ${hasCountdown ? 'Aktif' : 'Belum Set'} · ${fasaCnt} Fasa · ${docsCnt} Dokumen Rasmi`,
+      actionLabel: 'Urus Jadual & Dok →',
+      actionJs: "navigate('admin_edisi')"
+    }
+  ];
+}
+
+function renderPreFlightReadinessCard() {
+  const checks = evaluatePreFlightChecklist();
+  const passed = checks.filter(c => c.ok).length;
+  const total = checks.length;
+  const pct = Math.round((passed / total) * 100);
+  const allGood = passed === total;
+
+  return `
+  <section id="admin-preflight-card" class="academic-card overflow-hidden border-2 ${allGood ? 'border-emerald-400' : 'border-amber-400/80'}">
+    <div class="px-4 sm:px-5 py-3 bg-[#F8F7F4] border-b border-[#E5E2DA] flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${allGood ? 'bg-emerald-600 text-white' : 'bg-[#111318] text-amber-300'}">${allGood ? '✔' : '🚦'}</span>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="font-heading font-extrabold text-sm text-[#111318]">Semakan Kesediaan Pra-Majlis (Pre-Flight Checklist)</h3>
+            <span class="px-2.5 py-0.5 rounded-full font-mono-code text-[11px] font-extrabold ${allGood ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}">
+              ${passed}/${total} SEDIA (${pct}%)
+            </span>
+          </div>
+          <div class="w-44 sm:w-64 h-1.5 rounded-full bg-slate-200 overflow-hidden mt-1">
+            <div class="h-full rounded-full transition-all duration-300 ${allGood ? 'bg-emerald-500' : 'bg-amber-500'}" style="width:${pct}%"></div>
+          </div>
+        </div>
+      </div>
+      <button type="button" onclick="ui.adminPreFlightOpen=!ui.adminPreFlightOpen; renderCurrentPage();" class="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-300 text-xs font-bold text-[#111318] shrink-0">
+        ${ui.adminPreFlightOpen ? '▲ Sembunyi Checklist' : '▼ Buka Checklist'}
+      </button>
+    </div>
+
+    ${ui.adminPreFlightOpen ? `
+      <div class="p-4 grid sm:grid-cols-2 lg:grid-cols-5 gap-2.5 bg-white">
+        ${checks.map(c => `
+          <div class="p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${c.ok ? 'border-emerald-200 bg-emerald-50/45' : 'border-amber-300 bg-amber-50/60'}">
+            <div class="space-y-1">
+              <div class="flex items-center justify-between gap-1.5">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${c.ok ? 'bg-emerald-600 text-white' : 'bg-amber-400 text-[#111318]'}">
+                  ${c.ok ? '✔ SEDIA' : '⚠ TINDAKAN'}
+                </span>
+              </div>
+              <div class="font-heading font-bold text-xs text-[#111318] leading-snug">${esc(c.title)}</div>
+              <div class="text-[11px] text-slate-600 leading-snug">${esc(c.detail)}</div>
+            </div>
+            <button type="button" onclick="${c.actionJs}" class="w-full py-1.5 px-2.5 rounded-lg text-[11px] font-extrabold text-center transition ${c.ok ? 'bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-200' : 'bg-[#111318] hover:bg-neutral-800 text-amber-300'}">
+              ${esc(c.actionLabel)}
+            </button>
+          </div>
+        `).join('')}
+      </div>
+    ` : ''}
+  </section>`;
 }
 
 function renderAdminModerasiAndActionsTab() {
@@ -11703,8 +13094,8 @@ function openModal(innerHtml, sizeClass = 'max-w-2xl', flexLayout = false) {
   const modal = document.getElementById('app-modal');
   const content = document.getElementById('app-modal-content');
   content.className = flexLayout
-    ? `bg-white rounded-2xl ${sizeClass} w-full max-h-[92vh] flex flex-col shadow-2xl border border-[#E5E2DA] overflow-hidden`
-    : `bg-white rounded-2xl ${sizeClass} w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-[#E5E2DA] overflow-hidden`;
+    ? `sheet-enter bg-white rounded-t-2xl sm:rounded-2xl ${sizeClass} w-full max-h-[94vh] sm:max-h-[92vh] flex flex-col shadow-2xl border border-[#E5E2DA] overflow-hidden`
+    : `sheet-enter bg-white rounded-t-2xl sm:rounded-2xl ${sizeClass} w-full max-h-[94vh] sm:max-h-[90vh] overflow-y-auto shadow-2xl border border-[#E5E2DA] overflow-hidden`;
   content.innerHTML = innerHtml;
   modal.classList.remove('hidden');
   modal.classList.add('flex');
