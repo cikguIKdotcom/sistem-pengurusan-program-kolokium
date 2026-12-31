@@ -1398,6 +1398,7 @@ const INITIAL_STATE = {
     reply_to: 'urusetia.kolokium@moe-dl.edu.my',
     akaun_jenis: 'DELIMA_WORKSPACE', // 'DELIMA_WORKSPACE' (1500/hari) | 'GMAIL_BIASA' (100/hari)
     kuota_harian: 1500,
+    rizab_kuota_kritikal: 300, // Simpanan wajib kuota harian untuk Peserta, Finalis & Juri
     mod_notifikasi_ku: 'SERTA_MERTA', // 'SERTA_MERTA' | 'RINGKASAN_BERKALA'
     lampiran_pdf_gas: true,
     portal_base_url: 'https://cikguikdotcom.github.io/sistem-pengurusan-program-kolokium/',
@@ -1416,9 +1417,80 @@ const INITIAL_STATE = {
       T12_MAKLUM_JURI_FINALIS: true,
       T13_ESIJIL_STAF: true,
       T14_PERINGATAN_H1: true,
-      T15_PUBLISITI_ADMIN: true
+      T15_PUBLISITI_ADMIN: true,
+      T16_SAH_REMINDER_AWAM: true,
+      T17_HEBAHAN_REMINDER_AWAM: true
     }
   },
+
+  // Senarai_Peringatan (Senarai Menunggu & Peringatan Rasmi Orang Awam — Opt-In & Unsubscribe)
+  reminderSubscribers: [
+    {
+      reminder_id: 'REM-001',
+      tarikh_daftar: '10 Ogos 2027 · 08:45 AM',
+      nama: 'Cikgu Norhafizah binti Karim',
+      email: 'norhafizah.karim@moe-dl.edu.my',
+      kategori_pelawat: 'Guru / Warga Sekolah',
+      minat_umum: true,
+      minat_live: true,
+      venue_pilihan: 'ALL',
+      status: 'AKTIF',
+      token_nyahlanggan: 'UNSUB-KOL27-001A',
+      bil_emel_diterima: 1
+    },
+    {
+      reminder_id: 'REM-002',
+      tarikh_daftar: '10 Ogos 2027 · 10:15 AM',
+      nama: 'En. Muhammad Syafiq bin Roslan',
+      email: 'syafiq.ppdkinta@moe-dl.edu.my',
+      kategori_pelawat: 'Pegawai PPD / JPN',
+      minat_umum: true,
+      minat_live: true,
+      venue_pilihan: 'V6',
+      status: 'AKTIF',
+      token_nyahlanggan: 'UNSUB-KOL27-002B',
+      bil_emel_diterima: 1
+    },
+    {
+      reminder_id: 'REM-003',
+      tarikh_daftar: '10 Ogos 2027 · 02:30 PM',
+      nama: 'Pn. Kavitha a/p Subramaniam',
+      email: 'kavitha.ipgipoh@gmail.com',
+      kategori_pelawat: 'Pensyarah / Pelajar IPG / IPT',
+      minat_umum: false,
+      minat_live: true,
+      venue_pilihan: 'KT_ALL',
+      status: 'AKTIF',
+      token_nyahlanggan: 'UNSUB-KOL27-003C',
+      bil_emel_diterima: 1
+    },
+    {
+      reminder_id: 'REM-004',
+      tarikh_daftar: '11 Ogos 2027 · 09:05 AM',
+      nama: 'En. Lim Boon Hock',
+      email: 'boonhock.parent@gmail.com',
+      kategori_pelawat: 'Orang Awam / Ibu Bapa',
+      minat_umum: true,
+      minat_live: true,
+      venue_pilihan: 'V6',
+      status: 'AKTIF',
+      token_nyahlanggan: 'UNSUB-KOL27-004D',
+      bil_emel_diterima: 1
+    },
+    {
+      reminder_id: 'REM-005',
+      tarikh_daftar: '11 Ogos 2027 · 11:20 AM',
+      nama: 'Cik Nurul Ain binti Azizi',
+      email: 'nurulain.skseri@moe-dl.edu.my',
+      kategori_pelawat: 'Guru / Warga Sekolah',
+      minat_umum: true,
+      minat_live: false,
+      venue_pilihan: 'ALL',
+      status: 'NYAHLANGGAN',
+      token_nyahlanggan: 'UNSUB-KOL27-005E',
+      bil_emel_diterima: 1
+    }
+  ],
 
   // Log_Emel (Kotak Keluar & Audit Penghantaran E-mel Rasmi — Dijana Automatik / Pra-Isi)
   emailLogs: [],
