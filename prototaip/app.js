@@ -136,13 +136,21 @@ const ui = {
   finalisPrintShowScores: false,
 
   // Panel Super Admin
-  adminPanelTab: 'users', // 'users' | 'venues' | 'operasi' | 'urusetia' | 'moderasi' | 'news' | 'edisi'
+  adminPanelTab: 'users', // 'users' | 'venues' | 'operasi' | 'led' | 'urusetia' | 'moderasi' | 'news' | 'emel' | 'edisi'
   adminModerasiSubTab: 'tindakan', // 'tindakan' | 'mc' | 'matriks'
-  adminRegTab: 'juri', // 'juri' | 'ketua_urusetia' | 'urusetia' | 'publisiti'
+  adminRegTab: 'juri', // 'juri' | 'ketua_urusetia' | 'urusetia' | 'publisiti' | 'operator_led'
   adminUserRoleFilter: 'ALL',
   adminJuryPusingan: 'AKHIR', // 'AWAL' | 'AKHIR'
   adminJuryVenueId: 'V6',
   adminEditingVenueId: null,
+
+  // Pusat Notifikasi & Log E-mel Rasmi
+  emailFilterTrigger: 'ALL',
+  emailFilterStatus: 'ALL',
+  emailSearchQuery: '',
+  emailPreviewId: '',
+  emailPreviewTab: 'html', // 'html' | 'text' | 'gas'
+  lastGeneratedEmailId: '',
   adminEditingKategoriId: null,
   pendingImportPayload: null,
   pendingImportFilename: '',
@@ -356,6 +364,7 @@ function saveStatusSemakanModal(e, pesertaId) {
 
   const user = getSsoUser();
   const roleLabel = user.juri_gelaran || (hasRole('KETUA_URUSETIA') ? 'Ketua Urusetia' : 'Super Admin');
+  const oldStatus = p.status_semakan;
   p.status_semakan = newStatus;
   p.catatan_status = catatan;
   p.status_dikemaskini_oleh = `${user.nama} (${roleLabel})`;
@@ -366,6 +375,7 @@ function saveStatusSemakanModal(e, pesertaId) {
   }
 
   recordAudit(hasRole('KETUA_JURI') ? 'PENJURIAN' : 'KETUA_URUSETIA', 'STATUS_SEMAKAN', `${p.status_dikemaskini_oleh} menetapkan status ${p.peserta_id} kepada ${meta.label}${catatan ? ` — Catatan: ${catatan}` : ''}.`);
+  notifyEmailStatusChanged(p, oldStatus, p.status_dikemaskini_oleh);
   closeModal();
   renderChrome();
   renderCurrentPage();
@@ -388,7 +398,9 @@ function ensureKpmDirectoryLoaded() {
       }
       if (ui.attModalVenueId) {
         const box = document.getElementById('att-dynamic-fields');
-        if (box) box.innerHTML = renderAttDynamicFields(ui.attModalCategory, ui.visitorProfile || {});
+        if (box && typeof renderAttDynamicFieldsHtml === 'function') {
+          box.innerHTML = renderAttDynamicFieldsHtml(ui.attModalCategory, ui.visitorProfile || {});
+        }
       }
       resolve(true);
     };
@@ -694,6 +706,13 @@ function ensureStateDefaults(target) {
   if (!target.pengesahanFinalisAwal || typeof target.pengesahanFinalisAwal !== 'object') target.pengesahanFinalisAwal = {};
   if (!target.keputusanRasmi || typeof target.keputusanRasmi !== 'object') target.keputusanRasmi = {};
   if (!Array.isArray(target.arkibEdisi)) target.arkibEdisi = [];
+  if (!target.emailConfig || typeof target.emailConfig !== 'object') {
+    target.emailConfig = deepClone(fallback.emailConfig);
+  } else {
+    target.emailConfig = Object.assign(deepClone(fallback.emailConfig), target.emailConfig);
+    target.emailConfig.triggers = Object.assign(deepClone(fallback.emailConfig.triggers), target.emailConfig.triggers || {});
+  }
+  if (!Array.isArray(target.emailLogs)) target.emailLogs = [];
   if (!Array.isArray(target.auditLogs)) target.auditLogs = [];
   return target;
 }
@@ -807,6 +826,1274 @@ function showToast(msg, type = 'success') {
   }, 3400);
 }
 
+function showEmailSentToast(logEntry) {
+  const box = document.getElementById('toast-box');
+  if (!box || !logEntry) return;
+  const isQueue = logEntry.status === 'BARIS_GILIR';
+  const el = document.createElement('div');
+  el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border-l-4 shadow-xl text-xs font-medium flex items-center justify-between gap-2.5 max-w-sm view-enter ${isQueue ? 'bg-amber-950 text-amber-100 border-amber-300' : 'bg-[#14231D] text-emerald-50 border-emerald-400'}`;
+  el.innerHTML = `
+    <div class="min-w-0">
+      <div class="font-extrabold text-[11px] flex items-center gap-1.5">
+        <span>${isQueue ? '📥' : '📧'}</span>
+        <span>${isQueue ? 'Dimasukkan Baris Gilir E-mel' : 'E-mel Rasmi Dijana &amp; Dihantar'}</span>
+        <span class="font-mono-code text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-amber-300">${esc(logEntry.trigger_short || logEntry.trigger_code)}</span>
+      </div>
+      <div class="text-[11px] text-white/80 truncate mt-0.5">Kepada: ${esc(logEntry.to)}</div>
+    </div>
+    <button type="button" onclick="openEmailPreviewModal('${escJsAttr(logEntry.log_id)}')" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-[10px] transition">
+      👁 Pratonton
+    </button>
+  `;
+  box.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.25s ease';
+    setTimeout(() => el.remove(), 260);
+  }, 5200);
+}
+
+// ==========================================================================
+// ENJIN NOTIFIKASI E-MEL RASMI DWIFORMAT (HTML RASMI + TEKS BIASA FALLBACK)
+// Sedia 100% untuk Fasa 1 Google Apps Script: MailApp.sendEmail()
+// ==========================================================================
+const EMAIL_TRIGGERS_CATALOG = [
+  { code: 'T01_DAFTAR_PESERTA', short: 'T01', group: 'PESERTA', auto: true, label: 'Pendaftaran Peserta Diterima & Auto-SSO', penerima: 'Ketua Pembentang (CC Ahli)', desc: 'Dihantar serta-merta apabila borang pendaftaran atau tambah pembentang dihantar.' },
+  { code: 'T02_STATUS_SEMAKAN', short: 'T02', group: 'PESERTA', auto: true, label: 'Keputusan Semakan (Lulus / Perlu Kemaskini / Batal)', penerima: 'Ketua Pembentang (CC Ahli)', desc: 'Menyertakan status baharu & catatan wajib Ketua Urusetia / Ketua Juri.' },
+  { code: 'T03_PESERTA_EDIT', short: 'T03', group: 'PESERTA', auto: true, label: 'Pengesahan Suntingan Portal Peserta (Edit #1–#3)', penerima: 'Ketua Pembentang (CC Ahli)', desc: 'Merekodkan baki kuota suntingan & pemakluman penghantaran semula semakan.' },
+  { code: 'T04_FINALIS_SAH', short: 'T04', group: 'PESERTA', auto: true, label: '★ Tahniah! Layak Finalis Pusingan Akhir & Slip QR', penerima: 'Ketua Finalis (CC Ahli)', desc: 'Dihantar hanya selepas Gate 1 disahkan Ketua Juri · Sertakan Token QR & Venue Akhir.' },
+  { code: 'T05_HADIR_KAUNTER', short: 'T05', group: 'PESERTA', auto: true, label: 'Pengesahan Kehadiran Kaunter Venue (Hari Kejadian)', penerima: 'Ketua Finalis', desc: 'Memaklumkan kehadiran telah disahkan Urusetia Venue & penilaian akhir dibuka.' },
+  { code: 'T06_ESIJIL_PESERTA', short: 'T06', group: 'PUKAL', auto: false, label: 'e-Sijil Penyertaan & Finalis Sedia Dimuat Turun', penerima: 'Semua Peserta & Ahli Aktif', desc: 'Hantaran pukal 1-klik selepas majlis dengan pautan terus muat turun e-Sijil A4 PDF.' },
+  { code: 'T07_HADIR_AWAM_RESIT', short: 'T07', group: 'AWAM', auto: true, label: 'Kehadiran Pengunjung Pertama & Kod Resit (KHD-XXXX)', penerima: 'Pengunjung Awam (Sekali Sahaja)', desc: 'Anti-spam: dihantar 1 kali per e-mel sahaja (tukar venue tidak ulang hantar).' },
+  { code: 'T08_LANTIKAN_STAF', short: 'T08', group: 'STAF_JURI', auto: true, label: 'Pemakluman Lantikan Rasmi Staf / Juri / Op. LED & SSO', penerima: 'Pegawai / Panel Dilantik', desc: 'Dihantar apabila Super Admin melantik Juri, Urusetia, Publisiti atau Operator LED.' },
+  { code: 'T09_TINDAKAN_KU', short: 'T09', group: 'STAF_JURI', auto: true, label: 'Tindakan Ketua Urusetia (Pendaftaran / Pembetulan Baharu)', penerima: 'Ketua Urusetia', desc: 'Menghormati tetapan Mod Serta-Merta atau Ringkasan Berkala (Digest) bagi jimat kuota.' },
+  { code: 'T10_TINDAKAN_KJ', short: 'T10', group: 'STAF_JURI', auto: true, label: 'Tindakan Ketua Juri (100% Markah Kategori Selesai)', penerima: 'Ketua Juri', desc: 'Automatik apabila semua peserta kategori selesai dinilai bagi Pusingan Awal atau Akhir.' },
+  { code: 'T11_SERAHAN_MC', short: 'T11', group: 'STAF_JURI', auto: true, label: 'Serahan Keputusan Rasmi kepada Ketua Urusetia (Skrip MC)', penerima: 'Ketua Urusetia (CC Super Admin)', desc: 'SULIT: Tiada nama pemenang atau skor dalam teks e-mel — No. Rujukan & pautan SSO sahaja.' },
+  { code: 'T12_MAKLUM_JURI_FINALIS', short: 'T12', group: 'STAF_JURI', auto: true, label: 'Pemakluman Panel Juri Finalis & Urusetia Venue', penerima: 'Panel Juri Akhir & Urusetia Venue', desc: 'Memaklumkan senarai finalis rasmi kategori telah disahkan & sedia untuk hari kejadian.' },
+  { code: 'T13_ESIJIL_STAF', short: 'T13', group: 'PUKAL', auto: false, label: 'e-Sijil Penghargaan Panel Juri, Urusetia & Publisiti', penerima: 'Semua Staf & Panel Aktif', desc: 'Hantaran pukal 1-klik pautan e-Sijil penghargaan rasmi peringkat negeri.' },
+  { code: 'T14_PERINGATAN_H1', short: 'T14', group: 'PUKAL', auto: false, label: 'Peringatan Rasmi H-1 (Sehari Sebelum Majlis)', penerima: 'Peserta / Finalis & Panel Juri', desc: 'Hantaran pukal 1-klik jadual waktu, lokasi venue dan pautan pantas portal.' },
+  { code: 'T15_PUBLISITI_ADMIN', short: 'T15', group: 'STAF_JURI', auto: true, label: 'Pemakluman Terbitan News Harian & Ticker LED', penerima: 'Super Admin & Ketua Urusetia', desc: 'Rekod pemakluman apabila Unit Publisiti menerbitkan berita rasmi baharu.' }
+];
+
+function getEmailTriggerMeta(code) {
+  return EMAIL_TRIGGERS_CATALOG.find(t => t.code === code) || {
+    code,
+    short: String(code || 'EML').slice(0, 4),
+    group: 'STAF_JURI',
+    auto: true,
+    label: code,
+    penerima: 'Penerima Rasmi',
+    desc: ''
+  };
+}
+
+function getEmailPortalBaseUrl() {
+  const configured = sanitizeHttpUrl(state.emailConfig?.portal_base_url || '');
+  if (configured) return configured.endsWith('/') ? configured : configured;
+  return 'https://cikguikdotcom.github.io/sistem-pengurusan-program-kolokium/';
+}
+
+function buildPortalDeepLink(queryStr = '') {
+  const base = getEmailPortalBaseUrl().split('?')[0];
+  if (!queryStr) return base;
+  return `${base}?${queryStr.replace(/^\?/, '')}`;
+}
+
+function getTodayIsoDateKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getTodaySentEmailCount() {
+  const today = getTodayIsoDateKey();
+  return (state.emailLogs || []).filter(l => l && l.status === 'DIHANTAR' && l.tarikh_iso === today).length;
+}
+
+function getStaffEmailsByRoles(roles = []) {
+  const set = new Set();
+  (state.ssoProfiles || []).forEach(u => {
+    if (!u || !u.email || u.status_aktif === false) return;
+    if (Array.isArray(u.peranan) && u.peranan.some(r => roles.includes(r))) {
+      set.add(u.email.trim().toLowerCase());
+    }
+  });
+  return Array.from(set);
+}
+
+function getPesertaCcEmails(p) {
+  if (!p) return [];
+  const ketua = (p.email_ketua || '').trim().toLowerCase();
+  const set = new Set();
+  (p.ahli_detail || []).forEach(a => {
+    const em = (a?.email || '').trim().toLowerCase();
+    if (em && em !== ketua && em.includes('@')) set.add(em);
+  });
+  return Array.from(set);
+}
+
+function buildOfficialEmailPayload({
+  triggerCode,
+  recipientName = 'Tuan / Puan',
+  subjectCore = 'Pemakluman Rasmi Program',
+  badgeText = 'PEMAKLUMAN RASMI',
+  badgeTone = 'gold', // 'gold' | 'emerald' | 'red' | 'sky'
+  introParagraph = '',
+  summaryRows = [],
+  highlightTitle = '',
+  highlightNote = '',
+  highlightTone = 'amber', // 'amber' | 'emerald' | 'red' | 'slate'
+  ctaLabel = 'Buka Portal Rasmi Kolokium',
+  ctaUrl = '',
+  refNo = '',
+  attachmentNote = ''
+}) {
+  const ed = state.edisiAktif || {};
+  const cfg = state.emailConfig || {};
+  const progTag = `${String(ed.nama_program || 'KOLOKIUM').toUpperCase()} ${ed.tahun || 2027}`;
+  const fullSubject = `[${progTag}] ${subjectCore}`;
+  const safeUrl = sanitizeHttpUrl(ctaUrl) || getEmailPortalBaseUrl();
+  const safeRef = refNo || `EML-${getEditionShortPrefix()}-${String(Date.now()).slice(-4)}`;
+  const sentDateLabel = `${new Date().toLocaleDateString('ms-MY', { day: '2-digit', month: 'long', year: 'numeric' })} · ${formatNowTime()}`;
+  const replyTo = cfg.reply_to || cfg.sender_email || 'urusetia.kolokium@moe-dl.edu.my';
+
+  const badgeColors = {
+    gold: { bg: '#FEF3C7', text: '#92400E', border: '#F59E0B' },
+    emerald: { bg: '#D1FAE5', text: '#065F46', border: '#10B981' },
+    red: { bg: '#FEE2E2', text: '#991B1B', border: '#EF4444' },
+    sky: { bg: '#E0F2FE', text: '#075985', border: '#0EA5E9' }
+  }[badgeTone] || { bg: '#FEF3C7', text: '#92400E', border: '#F59E0B' };
+
+  const noteColors = {
+    amber: { bg: '#FFFBEB', border: '#F59E0B', title: '#92400E', body: '#78350F' },
+    emerald: { bg: '#ECFDF5', border: '#10B981', title: '#065F46', body: '#064E3B' },
+    red: { bg: '#FEF2F2', border: '#DC2626', title: '#991B1B', body: '#7F1D1D' },
+    slate: { bg: '#F8FAFC', border: '#64748B', title: '#1E293B', body: '#334155' }
+  }[highlightTone] || { bg: '#FFFBEB', border: '#F59E0B', title: '#92400E', body: '#78350F' };
+
+  const cleanRows = (summaryRows || []).filter(r => r && r.label && r.value !== undefined && r.value !== null && String(r.value).trim() !== '');
+
+  // 1. PAPARAN HTML RASMI (Table-based + Inline CSS — Serasi Gmail, Outlook, Yahoo, Apple Mail)
+  const htmlBody = `<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${esc(fullSubject)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F3F1EB;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#111318;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F3F1EB;padding:20px 10px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="620" cellspacing="0" cellpadding="0" border="0" style="max-width:620px;width:100%;background-color:#FFFFFF;border:1px solid #E5E2DA;border-radius:14px;overflow:hidden;box-shadow:0 4px 16px rgba(17,19,24,0.08);">
+          <!-- Jalur Rasmi Bendera Negeri Perak (Putih · Kuning · Hitam) -->
+          <tr>
+            <td style="padding:0;line-height:0;font-size:0;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr><td height="5" style="background-color:#FFFFFF;height:5px;"></td></tr>
+                <tr><td height="5" style="background-color:#FACC15;height:5px;"></td></tr>
+                <tr><td height="5" style="background-color:#111318;height:5px;"></td></tr>
+              </table>
+            </td>
+          </tr>
+          <!-- Kepala Surat Rasmi (Header Perak Dark) -->
+          <tr>
+            <td style="background-color:#111318;padding:22px 26px;color:#FFFFFF;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="vertical-align:top;">
+                    <div style="font-size:10px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:#FACC15;margin-bottom:4px;">${esc(ed.anjuran || 'Anjuran Sektor Sumber Teknologi Pendidikan, JPN Perak')}</div>
+                    <div style="font-size:20px;font-weight:800;line-height:1.2;color:#FFFFFF;">${esc(ed.nama_program || 'Kolokium XXXXX')} <span style="color:#FACC15;">${esc(ed.tahun || 2027)}</span></div>
+                    <div style="font-size:11px;color:#CBD5E1;margin-top:4px;">${esc(ed.dikuasakan_oleh || 'Dikuasakan oleh Pejabat Pendidikan Daerah Perak Tengah')}</div>
+                  </td>
+                  <td align="right" style="vertical-align:top;padding-left:12px;">
+                    <div style="display:inline-block;background-color:#1E2433;border:1px solid #FACC15;border-radius:8px;padding:6px 10px;text-align:right;">
+                      <div style="font-size:9px;color:#94A3B8;text-transform:uppercase;font-weight:700;">No. Rujukan</div>
+                      <div style="font-size:11px;color:#FACC15;font-family:Consolas,monospace;font-weight:800;">${esc(safeRef)}</div>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- Jalur Badge & Tarikh -->
+          <tr>
+            <td style="background-color:#F8F7F4;border-bottom:1px solid #E5E2DA;padding:10px 26px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td>
+                    <span style="display:inline-block;background-color:${badgeColors.bg};color:${badgeColors.text};border:1px solid ${badgeColors.border};border-radius:999px;padding:3px 10px;font-size:10px;font-weight:800;letter-spacing:0.6px;text-transform:uppercase;">${esc(badgeText)}</span>
+                  </td>
+                  <td align="right" style="font-size:11px;color:#475569;font-weight:600;">${esc(sentDateLabel)}</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- Kandungan Rasmi -->
+          <tr>
+            <td style="padding:24px 26px 18px 26px;font-size:13.5px;line-height:1.65;color:#1E293B;">
+              <p style="margin:0 0 6px 0;font-style:italic;color:#475569;font-size:12.5px;">Assalamualaikum Warahmatullahi Wabarakatuh dan Salam Sejahtera,</p>
+              <p style="margin:0 0 14px 0;font-weight:800;color:#111318;">Tuan/Puan ${esc(recipientName)},</p>
+              <div style="margin:0 0 14px 0;padding:10px 14px;background-color:#F8F7F4;border-left:4px solid #111318;font-weight:800;color:#111318;font-size:13px;text-transform:uppercase;letter-spacing:0.3px;">
+                PERKARA: ${esc(subjectCore)}
+              </div>
+              <p style="margin:0 0 16px 0;">${esc(introParagraph)}</p>
+
+              ${cleanRows.length ? `
+              <!-- Jadual Ringkasan Maklumat -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;margin:0 0 18px 0;border:1px solid #E5E2DA;border-radius:10px;overflow:hidden;">
+                ${cleanRows.map((r, i) => `
+                <tr style="background-color:${i % 2 === 0 ? '#FFFFFF' : '#F8F7F4'};">
+                  <td width="38%" style="padding:9px 12px;border-bottom:1px solid #E5E2DA;font-size:12px;font-weight:700;color:#475569;vertical-align:top;">${esc(r.label)}</td>
+                  <td style="padding:9px 12px;border-bottom:1px solid #E5E2DA;font-size:12.5px;font-weight:700;color:#111318;vertical-align:top;">${esc(String(r.value))}</td>
+                </tr>`).join('')}
+              </table>` : ''}
+
+              ${highlightNote ? `
+              <!-- Kotak Perhatian / Catatan Rasmi -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 18px 0;background-color:${noteColors.bg};border:1px solid ${noteColors.border};border-left:4px solid ${noteColors.border};border-radius:8px;">
+                <tr>
+                  <td style="padding:12px 14px;">
+                    ${highlightTitle ? `<div style="font-size:11.5px;font-weight:800;color:${noteColors.title};text-transform:uppercase;margin-bottom:4px;">${esc(highlightTitle)}</div>` : ''}
+                    <div style="font-size:12.5px;color:${noteColors.body};line-height:1.55;">${esc(highlightNote)}</div>
+                  </td>
+                </tr>
+              </table>` : ''}
+
+              ${attachmentNote ? `
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 18px 0;background-color:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;">
+                <tr>
+                  <td style="padding:10px 14px;font-size:12px;color:#1E3A8A;">
+                    <strong>📎 Lampiran PDF (Fasa 1 GAS):</strong> ${esc(attachmentNote)}
+                  </td>
+                </tr>
+              </table>` : ''}
+
+              <!-- Butang Tindakan Utama (CTA) -->
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0 14px 0;">
+                <tr>
+                  <td align="center" style="border-radius:10px;background-color:#111318;">
+                    <a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 24px;font-size:13px;font-weight:800;color:#FACC15;text-decoration:none;border-radius:10px;border:1px solid #FACC15;">
+                      ${esc(ctaLabel)} &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- KOTAK PAUTAN ALTERNATIF SALIN & TAMPAL (WAJIB UNTUK KLIEN TANPA SOKONGAN HTML) -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 20px 0;background-color:#F8FAFC;border:1px dashed #94A3B8;border-radius:8px;">
+                <tr>
+                  <td style="padding:11px 14px;">
+                    <div style="font-size:11px;font-weight:700;color:#334155;margin-bottom:5px;">
+                      Masalah menekan butang di atas atau aplikasi e-mel tidak menyokong paparan HTML?
+                    </div>
+                    <div style="font-size:11px;color:#475569;margin-bottom:6px;">
+                      Sila <strong>salin (copy)</strong> dan <strong>tampal (paste)</strong> pautan rasmi berikut ke pelayar web anda:
+                    </div>
+                    <div style="background-color:#FFFFFF;border:1px solid #CBD5E1;border-radius:6px;padding:7px 10px;font-family:Consolas,'Courier New',monospace;font-size:11.5px;color:#0F172A;word-break:break-all;">
+                      ${esc(safeUrl)}
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Penutup Rasmi Perkhidmatan Awam KPM -->
+              <p style="margin:0 0 10px 0;">Sekian, terima kasih.</p>
+              <p style="margin:0 0 2px 0;font-weight:800;color:#111318;font-size:12.5px;">&ldquo;MALAYSIA MADANI&rdquo;</p>
+              <p style="margin:0 0 12px 0;font-weight:800;color:#111318;font-size:12.5px;">&ldquo;BERKHIDMAT UNTUK NEGARA&rdquo;</p>
+              <p style="margin:0 0 4px 0;font-size:12.5px;">Saya yang menjalankan amanah,</p>
+              <p style="margin:0;font-weight:800;color:#111318;font-size:13px;">${esc(cfg.sender_name || 'Urusetia Induk Kolokium Perak')}</p>
+              <p style="margin:2px 0 0 0;font-size:11.5px;color:#475569;">${esc(ed.anjuran || '')}</p>
+              <p style="margin:1px 0 0 0;font-size:11.5px;color:#64748B;">${esc(ed.dikuasakan_oleh || '')}</p>
+            </td>
+          </tr>
+          <!-- Pengaki Automatik -->
+          <tr>
+            <td style="background-color:#F8F7F4;border-top:1px solid #E5E2DA;padding:12px 26px;font-size:10.5px;color:#64748B;line-height:1.5;">
+              E-mel rasmi ini dijana secara automatik oleh <strong>Sistem Pengurusan Program Berpusat (${esc(ed.nama_program || 'Kolokium')} ${esc(ed.tahun || 2027)})</strong>.<br/>
+              Sebarang pertanyaan rasmi boleh dibalas terus kepada: <strong style="color:#111318;">${esc(replyTo)}</strong> · Rujukan: <span style="font-family:Consolas,monospace;">${esc(safeRef)}</span>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  // 2. VERSI TEKS BIASA (PLAIN TEXT FALLBACK — multipart/alternative untuk klien tanpa sokongan HTML)
+  const sep = '================================================================';
+  const subSep = '----------------------------------------------------------------';
+  const rowsText = cleanRows.length
+    ? `\nBUTIRAN RINGKAS:\n${subSep}\n` + cleanRows.map(r => `- ${r.label}: ${String(r.value)}`).join('\n') + `\n${subSep}\n`
+    : '';
+  const highlightText = highlightNote
+    ? `\n[PERHATIAN${highlightTitle ? ` — ${highlightTitle.toUpperCase()}` : ''}]\n${highlightNote}\n`
+    : '';
+  const attachText = attachmentNote
+    ? `\n[LAMPIRAN PDF FASA 1 GAS]\n${attachmentNote}\n`
+    : '';
+
+  const textBody = [
+    sep,
+    `${String(ed.nama_program || 'KOLOKIUM').toUpperCase()} (${ed.tahun || 2027})`,
+    ed.anjuran || 'Anjuran Sektor Sumber Teknologi Pendidikan, Jabatan Pendidikan Negeri Perak',
+    ed.dikuasakan_oleh || 'Dikuasakan oleh Pejabat Pendidikan Daerah Perak Tengah',
+    `No. Rujukan : ${safeRef}`,
+    `Tarikh/Masa : ${sentDateLabel}`,
+    `Kategori    : ${badgeText}`,
+    sep,
+    '',
+    'Assalamualaikum Warahmatullahi Wabarakatuh dan Salam Sejahtera,',
+    '',
+    `Tuan/Puan ${recipientName},`,
+    '',
+    `PERKARA: ${String(subjectCore).toUpperCase()}`,
+    '',
+    introParagraph,
+    rowsText,
+    highlightText,
+    attachText,
+    `PAUTAN RASMI (${ctaLabel.toUpperCase()}):`,
+    'Sila klik atau salin (copy) dan tampal (paste) pautan di bawah ke pelayar web anda:',
+    '',
+    safeUrl,
+    '',
+    subSep,
+    'Sekian, terima kasih.',
+    '',
+    '"MALAYSIA MADANI"',
+    '"BERKHIDMAT UNTUK NEGARA"',
+    '',
+    'Saya yang menjalankan amanah,',
+    cfg.sender_name || 'Urusetia Induk Kolokium Perak',
+    ed.anjuran || '',
+    ed.dikuasakan_oleh || '',
+    subSep,
+    `Notis: E-mel ini dijana secara automatik. Pertanyaan rasmi boleh dibalas ke: ${replyTo}`
+  ].join('\n');
+
+  return {
+    subject: fullSubject,
+    htmlBody,
+    textBody,
+    ctaUrl: safeUrl,
+    refNo: safeRef
+  };
+}
+
+function buildGasMailAppSnippet(logEntry) {
+  if (!logEntry) return '';
+  const cfg = state.emailConfig || {};
+  const ccLine = logEntry.cc ? `    cc: ${JSON.stringify(logEntry.cc)},\n` : '';
+  const attachLine = logEntry.attachment_note && cfg.lampiran_pdf_gas
+    ? `    // attachments: [janaPdfLampiran("${logEntry.ref_no}")], // ${logEntry.attachment_note}\n`
+    : '';
+  return `// =========================================================================
+// KOD SIAP GOOGLE APPS SCRIPT (FASA 1) — DWIFORMAT HTML + TEKS BIASA
+// Pencetus: ${logEntry.trigger_code} · Rujukan: ${logEntry.ref_no}
+// =========================================================================
+function hantarEmelRasmi_${String(logEntry.trigger_short || 'EML').replace(/[^A-Z0-9]/gi, '')}() {
+  var bakiKuota = MailApp.getRemainingDailyQuota();
+  if (bakiKuota <= 0) {
+    throw new Error("Kuota harian MailApp telah habis. Masukkan ke Log_Emel (BARIS_GILIR).");
+  }
+
+  var teksBiasa = ${JSON.stringify(logEntry.text_body || '')};
+  var htmlRasmi = ${JSON.stringify(logEntry.html_body || '')};
+
+  MailApp.sendEmail({
+    to: ${JSON.stringify(logEntry.to || '')},
+${ccLine}    name: ${JSON.stringify(cfg.sender_name || 'Urusetia Induk Kolokium Perak')},
+    replyTo: ${JSON.stringify(cfg.reply_to || cfg.sender_email || 'urusetia.kolokium@moe-dl.edu.my')},
+    subject: ${JSON.stringify(logEntry.subject || '')},
+    body: teksBiasa,      // Fallback Teks Biasa & Pautan Copy-Paste (klien bukan HTML)
+    htmlBody: htmlRasmi,  // Paparan Rasmi Kepala Surat Negeri Perak
+${attachLine}    noReply: false
+  });
+}`;
+}
+
+function queueOfficialEmail({
+  triggerCode,
+  to,
+  cc = '',
+  recipientName = 'Tuan / Puan',
+  subjectCore = '',
+  badgeText = 'PEMAKLUMAN RASMI',
+  badgeTone = 'gold',
+  introParagraph = '',
+  summaryRows = [],
+  highlightTitle = '',
+  highlightNote = '',
+  highlightTone = 'amber',
+  ctaLabel = 'Buka Portal Rasmi Kolokium',
+  ctaUrl = '',
+  refNo = '',
+  attachmentNote = '',
+  dedupeKey = '',
+  forceStatus = '',
+  silent = false,
+  customTimestamp = ''
+}) {
+  const cfg = state.emailConfig || {};
+  if (!silent && cfg.aktif === false) {
+    return { sent: false, reason: 'SYSTEM_OFF' };
+  }
+  if (!silent && cfg.triggers && cfg.triggers[triggerCode] === false) {
+    return { sent: false, reason: 'TRIGGER_OFF' };
+  }
+
+  const toClean = Array.isArray(to)
+    ? to.map(x => String(x || '').trim().toLowerCase()).filter(x => x.includes('@')).join(', ')
+    : String(to || '').trim().toLowerCase();
+  const ccClean = Array.isArray(cc)
+    ? cc.map(x => String(x || '').trim().toLowerCase()).filter(x => x.includes('@')).join(', ')
+    : String(cc || '').trim().toLowerCase();
+
+  if (!toClean || !toClean.includes('@')) {
+    return { sent: false, reason: 'NO_RECIPIENT' };
+  }
+
+  if (!Array.isArray(state.emailLogs)) state.emailLogs = [];
+  if (dedupeKey && state.emailLogs.some(l => l.dedupe_key === dedupeKey && l.status !== 'GAGAL')) {
+    return { sent: false, reason: 'DEDUPED' };
+  }
+
+  const meta = getEmailTriggerMeta(triggerCode);
+  const attachFinal = (cfg.lampiran_pdf_gas !== false && attachmentNote) ? attachmentNote : '';
+  const payload = buildOfficialEmailPayload({
+    triggerCode,
+    recipientName,
+    subjectCore,
+    badgeText,
+    badgeTone,
+    introParagraph,
+    summaryRows,
+    highlightTitle,
+    highlightNote,
+    highlightTone,
+    ctaLabel,
+    ctaUrl,
+    refNo,
+    attachmentNote: attachFinal
+  });
+
+  const quotaLimit = Number(cfg.kuota_harian || 1500);
+  const todaySent = getTodaySentEmailCount();
+  let finalStatus = forceStatus || 'DIHANTAR';
+  let statusNote = '';
+  if (!forceStatus && todaySent >= quotaLimit) {
+    finalStatus = 'BARIS_GILIR';
+    statusNote = `Kuota harian (${quotaLimit}/hari) dicapai — dijadualkan semula pada kitaran seterusnya.`;
+  } else if (finalStatus === 'BARIS_GILIR') {
+    statusNote = 'Dimasukkan ke baris gilir Mod Ringkasan Berkala (Digest) untuk jimat kuota harian.';
+  } else {
+    statusNote = `Dihantar melalui ${cfg.sender_email || 'urusetia.kolokium@moe-dl.edu.my'} (Dwiformat HTML + Teks Biasa).`;
+  }
+
+  const logEntry = {
+    log_id: `EML-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    ref_no: payload.refNo,
+    tarikh_iso: getTodayIsoDateKey(),
+    masa: customTimestamp || formatNowTime(),
+    trigger_code: triggerCode,
+    trigger_short: meta.short,
+    trigger_label: meta.label,
+    to: toClean,
+    cc: ccClean,
+    recipient_name: recipientName,
+    subject: payload.subject,
+    cta_url: payload.ctaUrl,
+    html_body: payload.htmlBody,
+    text_body: payload.textBody,
+    attachment_note: attachFinal,
+    status: finalStatus,
+    status_note: statusNote,
+    dedupe_key: dedupeKey || '',
+    resend_count: 0
+  };
+
+  state.emailLogs.unshift(logEntry);
+  if (state.emailLogs.length > 200) state.emailLogs = state.emailLogs.slice(0, 200);
+  ui.lastGeneratedEmailId = logEntry.log_id;
+  saveStateToStorage();
+
+  if (!silent) {
+    showEmailSentToast(logEntry);
+  }
+  return { sent: true, log: logEntry };
+}
+
+function seedDemoEmailLogsIfNeeded() {
+  if (!state || state._emailDemoSeeded) return;
+  if (Array.isArray(state.emailLogs) && state.emailLogs.length > 0) {
+    state._emailDemoSeeded = true;
+    return;
+  }
+  state._emailDemoSeeded = true;
+  const p0 = state.peserta[0];
+  const v6 = state.venues.find(v => v.isDewanBesar) || state.venues[0];
+  const vis0 = state.kehadiranVenue[0];
+
+  if (p0) {
+    const kat0 = getKategori(p0.kategori_id);
+    queueOfficialEmail({
+      triggerCode: 'T01_DAFTAR_PESERTA',
+      to: p0.email_ketua || 'ahmad.farid@moe-dl.edu.my',
+      cc: getPesertaCcEmails(p0),
+      recipientName: p0.nama_ketua,
+      subjectCore: `Pengesahan Pendaftaran & Akses SSO Portal Peserta (${p0.peserta_id})`,
+      badgeText: 'PENDAFTARAN DITERIMA',
+      badgeTone: 'emerald',
+      introParagraph: `Sukacita dimaklumkan bahawa pendaftaran penyertaan anda bagi ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}) telah berjaya direkodkan dalam sistem dan akses Google SSO Portal Peserta telah diaktifkan secara automatik.`,
+      summaryRows: [
+        { label: 'ID Penyertaan', value: p0.peserta_id },
+        { label: 'Tajuk Pembentangan', value: p0.tajuk },
+        { label: 'Kategori', value: kat0?.nama || p0.kategori_id },
+        { label: 'Organisasi', value: p0.organisasi },
+        { label: 'Status Semakan', value: getStatusSemakanMeta(p0.status_semakan).label },
+        { label: 'Kuota Suntingan Ketua', value: 'Maksimum 3 kali melalui Portal Peserta (SSO)' }
+      ],
+      highlightTitle: 'Akses Google SSO Portal Peserta',
+      highlightNote: 'Ketua Pembentang boleh menyunting maklumat sehingga 3 kali melalui pautan di bawah. Ahli kumpulan boleh log masuk untuk tujuan semakan paparan sahaja.',
+      highlightTone: 'emerald',
+      ctaLabel: 'Buka Portal Peserta (Google SSO)',
+      ctaUrl: buildPortalDeepLink(`tab=semak&id=${encodeURIComponent(p0.peserta_id)}`),
+      refNo: `REG-${p0.peserta_id}`,
+      silent: true,
+      customTimestamp: '09:12 AM'
+    });
+
+    queueOfficialEmail({
+      triggerCode: 'T04_FINALIS_SAH',
+      to: p0.email_ketua || 'ahmad.farid@moe-dl.edu.my',
+      cc: getPesertaCcEmails(p0),
+      recipientName: p0.nama_ketua,
+      subjectCore: `TAHNIAH! Layak ke Pusingan Akhir & Slip QR Finalis (${p0.peserta_id})`,
+      badgeText: '★ FINALIS PUSINGAN AKHIR DISAHKAN',
+      badgeTone: 'gold',
+      introParagraph: `Tahniah! Berdasarkan keputusan Pusingan Awal yang telah disahkan oleh Ketua Juri, penyertaan anda telah disenaraikan sebagai FINALIS RASMI ke Pusingan Akhir ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}).`,
+      summaryRows: [
+        { label: 'ID Finalis', value: p0.peserta_id },
+        { label: 'Token Keselamatan QR', value: p0.qr_token || 'QR-KOL27A01' },
+        { label: 'Tajuk', value: p0.tajuk },
+        { label: 'Venue Pusingan Akhir', value: v6 ? `${v6.kod} — ${v6.nama}` : 'Venue 6 — Dewan Besar' },
+        { label: 'Tarikh Hari Kejadian', value: state.edisiAktif.tarikh_hari_akhir || `13 Ogos ${state.edisiAktif.tahun}` }
+      ],
+      highlightTitle: 'Arahan Lapor Diri Hari Kejadian',
+      highlightNote: 'Sila muat turun atau cetak Slip QR & Pas Finalis (A4) daripada Portal Peserta dan tunjukkan di kaunter Urusetia Venue sebelum sesi pembentangan bermula.',
+      highlightTone: 'amber',
+      ctaLabel: 'Muat Turun Slip QR & Pas Finalis',
+      ctaUrl: buildPortalDeepLink(`tab=finalis&id=${encodeURIComponent(p0.peserta_id)}`),
+      refNo: `FIN-${p0.peserta_id}`,
+      attachmentNote: `Slip_QR_Finalis_${p0.peserta_id}.pdf (dijana automatik dalam Fasa 1 GAS).`,
+      silent: true,
+      customTimestamp: '01:46 PM'
+    });
+  }
+
+  if (vis0 && vis0.email) {
+    const vv = getVenue(vis0.venue_id) || v6;
+    queueOfficialEmail({
+      triggerCode: 'T07_HADIR_AWAM_RESIT',
+      to: vis0.email,
+      recipientName: vis0.nama,
+      subjectCore: `Pengesahan Kehadiran Live Kolokium & Kod Resit e-Sijil (${vis0.kod_resit || 'KHD-1001'})`,
+      badgeText: 'KEHADIRAN & KOD RESIT e-SIJIL',
+      badgeTone: 'sky',
+      introParagraph: `Terima kasih kerana menyertai siaran langsung ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}). Kehadiran pertama anda telah direkodkan secara rasmi bagi tujuan penjanaan e-Sijil Kehadiran.`,
+      summaryRows: [
+        { label: 'Nama Pengunjung', value: vis0.nama },
+        { label: 'Kategori / Organisasi', value: vis0.organisasi ? `${vis0.kategori} · ${vis0.organisasi}` : vis0.kategori },
+        { label: 'Venue Pertama Disertai', value: vv ? `${vv.kod} — ${vv.nama}` : vis0.venue_id },
+        { label: 'Kod Resit Rasmi e-Sijil', value: vis0.kod_resit || 'KHD-1001' }
+      ],
+      highlightTitle: 'Simpan Kod Resit Untuk Muat Turun e-Sijil',
+      highlightNote: `Gunakan e-mel anda (${vis0.email}) bersama Kod Resit "${vis0.kod_resit || 'KHD-1001'}" di tab Semak e-Sijil. E-mel ini hanya dihantar sekali sahaja — penyertaan ke venue lain direkodkan automatik di bawah kod resit yang sama.`,
+      highlightTone: 'emerald',
+      ctaLabel: 'Semak & Muat Turun e-Sijil Kehadiran',
+      ctaUrl: buildPortalDeepLink('tab=esijil'),
+      refNo: vis0.kod_resit || 'KHD-1001',
+      dedupeKey: `T07_${String(vis0.email).trim().toLowerCase()}`,
+      silent: true,
+      customTimestamp: '10:05 AM'
+    });
+  }
+}
+
+// --- HELPER PENCETUS AUTOMATIK BAGI SEMUA 15 ALIRAN SISTEM ---
+function notifyEmailParticipantRegistered(p, source = 'BORANG_AWAM') {
+  if (!p) return;
+  const kat = getKategori(p.kategori_id);
+  const v = getVenue(p.venue_awal_id);
+  const stMeta = getStatusSemakanMeta(p.status_semakan);
+  const ccList = getPesertaCcEmails(p);
+
+  // T01: Kepada Peserta (To: Ketua, CC: Ahli)
+  if (p.email_ketua) {
+    queueOfficialEmail({
+      triggerCode: 'T01_DAFTAR_PESERTA',
+      to: p.email_ketua,
+      cc: ccList,
+      recipientName: p.nama_ketua,
+      subjectCore: `Pengesahan Pendaftaran & Akses SSO Portal Peserta (${p.peserta_id})`,
+      badgeText: p.status_semakan === 'DILULUSKAN' ? 'PENDAFTARAN DILULUSKAN' : 'PENDAFTARAN DITERIMA · MENUNGGU SEMAKAN',
+      badgeTone: p.status_semakan === 'DILULUSKAN' ? 'emerald' : 'gold',
+      introParagraph: `Sukacita dimaklumkan bahawa pendaftaran penyertaan anda bagi ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}) telah diterima melalui ${source === 'URUSETIA_VENUE' ? 'pendaftaran kaunter Urusetia Venue' : 'Borang Pendaftaran Rasmi'} dan akses Google SSO Portal Peserta telah diaktifkan.`,
+      summaryRows: [
+        { label: 'ID Penyertaan', value: p.peserta_id },
+        { label: 'Tajuk Pembentangan', value: p.tajuk },
+        { label: 'Kategori', value: kat?.nama || p.kategori_id },
+        { label: 'Venue Pusingan Awal', value: v ? `${v.kod} — ${v.nama}` : (p.venue_awal_id || 'Akan dimaklumkan') },
+        { label: 'Organisasi', value: p.organisasi || '—' },
+        { label: 'Bilangan Pasukan', value: `${1 + (p.ahli_detail?.length || p.ahli?.length || 0)} orang` },
+        { label: 'Status Semakan', value: stMeta.label }
+      ],
+      highlightTitle: p.status_semakan === 'MENUNGGU' ? 'Semakan Ketua Urusetia Sedang Dijalankan' : 'Penyertaan Disahkan Aktif',
+      highlightNote: p.status_semakan === 'MENUNGGU'
+        ? 'Ketua Urusetia akan menyemak butiran pendaftaran anda. Anda akan menerima e-mel pemakluman rasmi sebaik sahaja status semakan dikemaskini. Ketua Pembentang boleh menyunting maklumat sehingga 3 kali melalui Portal Peserta.'
+        : 'Penyertaan anda telah diluluskan. Ketua Pembentang boleh menyemak dan menyunting maklumat sehingga 3 kali melalui Portal Peserta (SSO).',
+      highlightTone: p.status_semakan === 'MENUNGGU' ? 'amber' : 'emerald',
+      ctaLabel: 'Semak Status & Masuk Portal Peserta',
+      ctaUrl: buildPortalDeepLink(`tab=semak&id=${encodeURIComponent(p.peserta_id)}`),
+      refNo: `REG-${p.peserta_id}`
+    });
+  }
+
+  // T09: Tindakan Ketua Urusetia (jika MENUNGGU semakan)
+  if (p.status_semakan === 'MENUNGGU') {
+    notifyEmailKetuaUrusetiaAction(p, 'DAFTAR_BAHARU');
+  }
+}
+
+function notifyEmailKetuaUrusetiaAction(p, reasonType = 'DAFTAR_BAHARU') {
+  if (!p) return;
+  const kuEmails = getStaffEmailsByRoles(['KETUA_URUSETIA']);
+  if (!kuEmails.length) return;
+  const kat = getKategori(p.kategori_id);
+  const isDigestMode = state.emailConfig?.mod_notifikasi_ku === 'RINGKASAN_BERKALA';
+  const isResubmit = reasonType === 'PEMBETULAN_PESERTA';
+
+  queueOfficialEmail({
+    triggerCode: 'T09_TINDAKAN_KU',
+    to: kuEmails,
+    recipientName: 'Ketua Urusetia Kolokium',
+    subjectCore: isResubmit
+      ? `Tindakan Semakan Semula Pembetulan Peserta (${p.peserta_id})`
+      : `Tindakan Semakan Pendaftaran Baharu (${p.peserta_id})`,
+    badgeText: isResubmit ? 'PEMBETULAN PESERTA · SEMAKAN SEMULA' : 'PENDAFTARAN BAHARU · MENUNGGU',
+    badgeTone: 'amber',
+    introParagraph: isResubmit
+      ? `Ketua Pembentang bagi penyertaan ${p.peserta_id} telah menghantar semula pembetulan maklumat (Status: PERLU KEMASKINI → MENUNGGU). Mohon tindakan semakan semula oleh pihak Ketua Urusetia.`
+      : `Satu pendaftaran baharu telah diterima dan berada dalam status MENUNGGU pengesahan Ketua Urusetia.`,
+    summaryRows: [
+      { label: 'ID Penyertaan', value: p.peserta_id },
+      { label: 'Ketua Pembentang', value: `${p.nama_ketua} (${p.email_ketua || '—'})` },
+      { label: 'Kategori', value: kat?.nama || p.kategori_id },
+      { label: 'Organisasi', value: p.organisasi || '—' },
+      { label: 'Tajuk', value: p.tajuk }
+    ],
+    highlightTitle: isDigestMode ? 'Mod Ringkasan Berkala (Digest) Aktif' : 'Tindakan Segera Diperlukan',
+    highlightNote: isDigestMode
+      ? 'Rekod ini dimasukkan ke Baris Gilir Ringkasan Berkala bagi menjimatkan kuota harian e-mel.'
+      : 'Sila log masuk Google SSO ke Panel Ketua Urusetia → Senarai & Pembetulan Pendaftaran untuk mengesahkan atau meminta kemaskini.',
+    highlightTone: 'amber',
+    ctaLabel: 'Buka Panel Ketua Urusetia (SSO)',
+    ctaUrl: buildPortalDeepLink('tab=daftar'),
+    refNo: `KU-${p.peserta_id}-${Date.now().toString().slice(-3)}`,
+    forceStatus: isDigestMode ? 'BARIS_GILIR' : '',
+    silent: isDigestMode
+  });
+}
+
+function notifyEmailStatusChanged(p, oldStatus, actorLabel) {
+  if (!p || !p.email_ketua) return;
+  const meta = getStatusSemakanMeta(p.status_semakan);
+  const kat = getKategori(p.kategori_id);
+  const toneMap = {
+    DILULUSKAN: { badge: 'emerald', note: 'emerald' },
+    PERLU_KEMASKINI: { badge: 'gold', note: 'amber' },
+    DIBATALKAN: { badge: 'red', note: 'red' },
+    TARIK_DIRI: { badge: 'red', note: 'slate' },
+    MENUNGGU: { badge: 'sky', note: 'slate' }
+  }[p.status_semakan] || { badge: 'gold', note: 'amber' };
+
+  queueOfficialEmail({
+    triggerCode: 'T02_STATUS_SEMAKAN',
+    to: p.email_ketua,
+    cc: getPesertaCcEmails(p),
+    recipientName: p.nama_ketua,
+    subjectCore: `Keputusan Semakan Penyertaan: ${meta.label.toUpperCase()} (${p.peserta_id})`,
+    badgeText: `STATUS: ${meta.label.toUpperCase()}`,
+    badgeTone: toneMap.badge,
+    introParagraph: `Dimaklumkan bahawa status semakan penyertaan anda bagi ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}) telah dikemaskini oleh ${actorLabel || 'Urusetia Kolokium'}.`,
+    summaryRows: [
+      { label: 'ID Penyertaan', value: p.peserta_id },
+      { label: 'Tajuk', value: p.tajuk },
+      { label: 'Kategori', value: kat?.nama || p.kategori_id },
+      { label: 'Status Terdahulu', value: getStatusSemakanMeta(oldStatus || 'MENUNGGU').label },
+      { label: 'Status Terkini', value: meta.label },
+      { label: 'Dikemaskini Oleh', value: actorLabel || p.status_dikemaskini_oleh || 'Urusetia Induk' }
+    ],
+    highlightTitle: p.catatan_status ? 'Catatan Rasmi Urusetia / Ketua Hakim' : 'Langkah Seterusnya',
+    highlightNote: p.catatan_status || (p.status_semakan === 'DILULUSKAN'
+      ? 'Penyertaan anda telah disahkan dan layak memasuki jadual penilaian Pusingan Awal. Sila pantau Portal Peserta untuk sebarang pemakluman lanjut.'
+      : 'Sila log masuk Portal Peserta (SSO) untuk menyemak butiran terkini penyertaan anda.'),
+    highlightTone: toneMap.note,
+    ctaLabel: p.status_semakan === 'PERLU_KEMASKINI' ? 'Kemaskini Maklumat di Portal Peserta' : 'Lihat Status di Portal Peserta',
+    ctaUrl: buildPortalDeepLink(`tab=semak&id=${encodeURIComponent(p.peserta_id)}`),
+    refNo: `STS-${p.peserta_id}-${Date.now().toString().slice(-3)}`
+  });
+}
+
+function notifyEmailParticipantEdited(p, wasNeedFix) {
+  if (!p) return;
+  const max = Number(p.maks_edit || 3);
+  const used = Number(p.edit_count || 1);
+  const baki = Math.max(0, max - used);
+  if (p.email_ketua) {
+    queueOfficialEmail({
+      triggerCode: 'T03_PESERTA_EDIT',
+      to: p.email_ketua,
+      cc: getPesertaCcEmails(p),
+      recipientName: p.nama_ketua,
+      subjectCore: `Pengesahan Suntingan Maklumat #${used}/${max} (${p.peserta_id})`,
+      badgeText: wasNeedFix ? 'PEMBETULAN DIHANTAR SEMULA' : `SUNTINGAN KE-${used} DARIPADA ${max}`,
+      badgeTone: wasNeedFix ? 'sky' : 'emerald',
+      introParagraph: `Suntingan maklumat penyertaan anda melalui Portal Peserta (Google SSO) telah berjaya direkodkan dalam sistem.`,
+      summaryRows: [
+        { label: 'ID Penyertaan', value: p.peserta_id },
+        { label: 'Tajuk Terkini', value: p.tajuk },
+        { label: 'Organisasi', value: p.organisasi || '—' },
+        { label: 'Kekerapan Suntingan', value: `Kali ke-${used} daripada maksimum ${max} kali (Baki: ${baki} kali)` },
+        { label: 'Status Semakan Semasa', value: getStatusSemakanMeta(p.status_semakan).label }
+      ],
+      highlightTitle: wasNeedFix ? 'Status Dikembalikan ke MENUNGGU' : 'Makluman Kuota Suntingan',
+      highlightNote: wasNeedFix
+        ? 'Pembetulan anda telah dihantar semula kepada Ketua Urusetia untuk pengesahan semula. Anda akan dimaklumkan melalui e-mel setelah disemak.'
+        : (baki > 0 ? `Anda masih mempunyai baki ${baki} kali suntingan sebelum kuota tamat atau sebelum penjurian bermula.` : 'Kuota suntingan maksimum (3/3) anda kini telah digunakan sepenuhnya.'),
+      highlightTone: wasNeedFix ? 'amber' : 'emerald',
+      ctaLabel: 'Buka Portal Peserta (SSO)',
+      ctaUrl: buildPortalDeepLink(`tab=semak&id=${encodeURIComponent(p.peserta_id)}`),
+      refNo: `EDT-${p.peserta_id}-0${used}`
+    });
+  }
+  if (wasNeedFix) {
+    notifyEmailKetuaUrusetiaAction(p, 'PEMBETULAN_PESERTA');
+  }
+}
+
+function notifyEmailFinalistsConfirmed(katId, topFinalists, rec) {
+  const kat = getKategori(katId);
+  const venueAkhir = getVenue(kat?.venue_akhir_id || 'V6') || state.venues[0];
+  let sentCount = 0;
+
+  // T04: Kepada setiap Finalis yang disahkan (Gate 1)
+  (topFinalists || []).forEach(fp => {
+    const p = getPeserta(fp.peserta_id) || fp;
+    if (!p || !p.email_ketua) return;
+    const res = queueOfficialEmail({
+      triggerCode: 'T04_FINALIS_SAH',
+      to: p.email_ketua,
+      cc: getPesertaCcEmails(p),
+      recipientName: p.nama_ketua,
+      subjectCore: `TAHNIAH! Layak Finalis Pusingan Akhir & Slip QR (${p.peserta_id})`,
+      badgeText: '★ FINALIS PUSINGAN AKHIR DISAHKAN',
+      badgeTone: 'gold',
+      introParagraph: `Tahniah! Berdasarkan keputusan Pusingan Awal bagi kategori ${kat?.nama || katId} yang telah disahkan oleh Ketua Juri (${rec?.no_rujukan || ''}), penyertaan anda telah layak ke Pusingan Akhir ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}).`,
+      summaryRows: [
+        { label: 'No. Rujukan Pengesahan', value: rec?.no_rujukan || '—' },
+        { label: 'ID Finalis', value: p.peserta_id },
+        { label: 'Token Keselamatan QR', value: p.qr_token || '—' },
+        { label: 'Tajuk Pembentangan', value: p.tajuk },
+        { label: 'Venue Pusingan Akhir', value: venueAkhir ? `${venueAkhir.kod} — ${venueAkhir.nama}` : 'Dewan Besar' },
+        { label: 'Tarikh Hari Kejadian', value: state.edisiAktif.tarikh_hari_akhir || `13 Ogos ${state.edisiAktif.tahun}` }
+      ],
+      highlightTitle: 'Arahan Wajib Hari Kejadian Pusingan Akhir',
+      highlightNote: 'Sila log masuk Portal Peserta (SSO) untuk memuat turun / mencetak Slip QR & Pas Finalis (A4). Tunjukkan QR atau masukkan Kod Kehadiran Venue di kaunter Urusetia Venue bagi membolehkan penilaian Panel Juri Akhir dimulakan.',
+      highlightTone: 'amber',
+      ctaLabel: 'Muat Turun Slip QR & Lapor Diri Finalis',
+      ctaUrl: buildPortalDeepLink(`tab=finalis&id=${encodeURIComponent(p.peserta_id)}`),
+      refNo: `FIN-${p.peserta_id}`,
+      attachmentNote: `Slip_QR_Finalis_${p.peserta_id}.pdf (dijana automatik dalam Fasa 1 GAS).`,
+      silent: true
+    });
+    if (res.sent) sentCount++;
+  });
+
+  // T12: Kepada Panel Juri Finalis & Urusetia Venue Akhir
+  const venueId = venueAkhir?.venue_id || 'V6';
+  const finalPanel = (state.panelJuriVenue?.[`AKHIR_${venueId}`] || []).map(j => j.email).filter(Boolean);
+  const urusetiaEmails = (state.ssoProfiles || [])
+    .filter(u => u && u.email && u.status_aktif !== false && Array.isArray(u.peranan) && u.peranan.includes('URUSETIA_VENUE') && (u.assignedVenues || []).includes(venueId))
+    .map(u => u.email);
+  const staffTargets = Array.from(new Set([...finalPanel, ...urusetiaEmails]));
+  if (staffTargets.length) {
+    const res12 = queueOfficialEmail({
+      triggerCode: 'T12_MAKLUM_JURI_FINALIS',
+      to: staffTargets,
+      recipientName: `Panel Juri Finalis & Urusetia ${venueAkhir?.kod || venueId}`,
+      subjectCore: `Senarai Finalis Rasmi Kategori ${kat?.nama || katId} Disahkan (${rec?.no_rujukan || ''})`,
+      badgeText: 'PUSINGAN AKHIR DIBUKA · PANEL & URUSETIA',
+      badgeTone: 'sky',
+      introParagraph: `Dimaklumkan bahawa Ketua Juri telah mengesahkan senarai rasmi Top-${(topFinalists || []).length} Finalis bagi kategori ${kat?.nama || katId}. Ruangan Lapor Diri Finalis di kaunter Urusetia Venue dan paparan Panel Juri Finalis kini telah dibuka dalam sistem.`,
+      summaryRows: [
+        { label: 'No. Rujukan Rasmi', value: rec?.no_rujukan || '—' },
+        { label: 'Kategori', value: kat?.nama || katId },
+        { label: 'Bilangan Finalis Disahkan', value: `${(topFinalists || []).length} penyertaan` },
+        { label: 'Venue Pusingan Akhir', value: venueAkhir ? `${venueAkhir.kod} — ${venueAkhir.nama}` : venueId },
+        { label: 'Disahkan Oleh', value: rec?.disahkan_oleh || 'Ketua Juri' }
+      ],
+      highlightTitle: 'Aliran Hari Kejadian (Gate 2)',
+      highlightNote: 'Urusetia Venue hendaklah mengesahkan kehadiran finalis melalui Imbas QR / Kod Venue dahulu sebelum Panel Juri Finalis dapat membuka borang pemarkahan akhir bagi setiap finalis.',
+      highlightTone: 'emerald',
+      ctaLabel: 'Buka Portal Panel / Urusetia (SSO)',
+      ctaUrl: buildPortalDeepLink('tab=utama'),
+      refNo: rec?.no_rujukan || `T12-${katId}`,
+      silent: true
+    });
+    if (res12.sent) sentCount++;
+  }
+
+  if (sentCount > 0 && state.emailLogs[0]) {
+    showEmailSentToast(state.emailLogs[0]);
+  }
+}
+
+function notifyEmailFinalistCheckedIn(p, v) {
+  if (!p || !p.email_ketua) return;
+  queueOfficialEmail({
+    triggerCode: 'T05_HADIR_KAUNTER',
+    to: p.email_ketua,
+    recipientName: p.nama_ketua,
+    subjectCore: `Pengesahan Kehadiran Finalis di ${v?.kod || 'Venue Akhir'} (${p.peserta_id})`,
+    badgeText: 'KEHADIRAN HARI KEJADIAN DISAHKAN',
+    badgeTone: 'emerald',
+    introParagraph: `Kehadiran anda sebagai Finalis Pusingan Akhir telah berjaya disahkan di kaunter Urusetia Venue. Rekod anda kini dibuka untuk penilaian oleh Panel Juri Finalis.`,
+    summaryRows: [
+      { label: 'ID Finalis', value: p.peserta_id },
+      { label: 'Venue Pusingan Akhir', value: v ? `${v.kod} — ${v.nama}` : (p.venue_akhir_id || '—') },
+      { label: 'Tarikh & Masa Sah', value: `${p.tarikh_hadir_akhir || ''} · ${p.masa_hadir_akhir || formatNowTime()}` },
+      { label: 'Disahkan Oleh', value: p.disahkan_hadir_oleh || 'Urusetia Venue' }
+    ],
+    highlightTitle: 'Selamat Membentang!',
+    highlightNote: 'Sila bersedia mengikut giliran pembentangan di Live Dashboard Venue dan patuhi had masa yang ditetapkan oleh Urusetia Venue.',
+    highlightTone: 'emerald',
+    ctaLabel: 'Pantau Giliran di Live Dashboard',
+    ctaUrl: buildPortalDeepLink('tab=dashboard'),
+    refNo: `HDR-${p.peserta_id}`
+  });
+}
+
+function notifyEmailVisitorFirstCheckin(rec, v) {
+  if (!rec || !rec.email) return;
+  const emailLower = String(rec.email).trim().toLowerCase();
+  // Anti-spam & jimat kuota GAS: Hantar 1 KALI sahaja bagi setiap e-mel pengunjung!
+  queueOfficialEmail({
+    triggerCode: 'T07_HADIR_AWAM_RESIT',
+    to: emailLower,
+    recipientName: rec.nama,
+    subjectCore: `Pengesahan Kehadiran Live Kolokium & Kod Resit e-Sijil (${rec.kod_resit})`,
+    badgeText: 'KEHADIRAN AWAM & KOD RESIT e-SIJIL',
+    badgeTone: 'sky',
+    introParagraph: `Terima kasih kerana menyertai siaran langsung ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}). Kehadiran anda telah direkodkan secara rasmi dan Kod Resit keselamatan telah dijana bagi tujuan muat turun e-Sijil Kehadiran.`,
+    summaryRows: [
+      { label: 'Nama Penuh', value: rec.nama },
+      { label: 'Kategori / Organisasi', value: rec.organisasi ? `${rec.kategori} · ${rec.organisasi}` : rec.kategori },
+      { label: 'Negeri / Daerah', value: `${rec.negeri || '—'} / ${rec.daerah || '—'}` },
+      { label: 'Venue Pertama Disertai', value: v ? `${v.kod} — ${v.nama}` : rec.venue_id },
+      { label: 'Kod Resit e-Sijil', value: rec.kod_resit }
+    ],
+    highlightTitle: 'Makluman Penting (E-mel Sekali Sahaja)',
+    highlightNote: `Simpan Kod Resit "${rec.kod_resit}" untuk muat turun e-Sijil Kehadiran A4 PDF. Apabila anda menonton venue lain selepas ini, kehadiran direkodkan secara automatik di bawah kod resit yang sama tanpa menghantar e-mel berulang.`,
+    highlightTone: 'emerald',
+    ctaLabel: 'Semak & Muat Turun e-Sijil Kehadiran',
+    ctaUrl: buildPortalDeepLink('tab=esijil'),
+    refNo: rec.kod_resit,
+    dedupeKey: `T07_${emailLower}`
+  });
+}
+
+function notifyEmailStaffAppointed({ nama, email, roleLabel, skopDetail, venueList = [] }) {
+  if (!email) return;
+  queueOfficialEmail({
+    triggerCode: 'T08_LANTIKAN_STAF',
+    to: email,
+    recipientName: nama,
+    subjectCore: `Lantikan Rasmi & Pengaktifan Akses Google SSO (${roleLabel})`,
+    badgeText: 'LANTIKAN RASMI & AKSES SSO',
+    badgeTone: 'gold',
+    introParagraph: `Sukacita dimaklumkan bahawa Tuan/Puan telah dilantik secara rasmi sebagai ${roleLabel} bagi ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}). Akses Google SSO bagi akaun e-mel ini telah diaktifkan mengikut ruang kerja khas peranan anda.`,
+    summaryRows: [
+      { label: 'Nama Pegawai / Panel', value: nama },
+      { label: 'E-mel Google SSO Berdaftar', value: email },
+      { label: 'Peranan Dilantik', value: roleLabel },
+      { label: 'Skop Tugas / Venue', value: skopDetail || (venueList.length ? venueList.join(', ') : 'Peringkat Program') }
+    ],
+    highlightTitle: 'Panduan Log Masuk Google SSO',
+    highlightNote: `Sila log masuk menggunakan e-mel rasmi (${email}) melalui pautan di bawah. Sistem akan memaparkan ruang kerja khusus peranan ${roleLabel} sahaja bagi memudahkan urusan tugas anda.`,
+    highlightTone: 'amber',
+    ctaLabel: 'Log Masuk Google SSO Portal',
+    ctaUrl: buildPortalDeepLink('tab=utama'),
+    refNo: `LNT-${Date.now().toString().slice(-5)}`
+  });
+}
+
+function notifyEmailKetuaJuriReady(katId, pusinganLabel = 'AKHIR') {
+  const kjEmails = getStaffEmailsByRoles(['KETUA_JURI']);
+  if (!kjEmails.length) return;
+  const kat = getKategori(katId);
+  const isAwal = pusinganLabel === 'AWAL';
+  const rec = isAwal ? getFinalisAwalRecord(katId) : getKeputusanRecord(katId);
+  queueOfficialEmail({
+    triggerCode: 'T10_TINDAKAN_KJ',
+    to: kjEmails,
+    recipientName: 'Ketua Juri Kolokium',
+    subjectCore: isAwal
+      ? `Tindakan Pengesahan Senarai Finalis Awal: ${kat?.nama || katId} (100% Dinilai)`
+      : `Tindakan Pengesahan Keputusan Muktamad 50/50: ${kat?.nama || katId} (100% Dinilai)`,
+    badgeText: 'TINDAKAN KETUA JURI · 100% SELESAI',
+    badgeTone: 'gold',
+    introParagraph: isAwal
+      ? `Semua penyertaan aktif bagi kategori ${kat?.nama || katId} telah selesai dinilai bagi Pusingan Awal. Senarai cadangan Finalis Top-${kat?.kuota_finalis_top_k || 3} kini sedia untuk disemak dan disahkan oleh Ketua Juri.`
+      : `Semua finalis bagi kategori ${kat?.nama || katId} telah selesai dinilai bagi Pusingan Akhir (50% Awal + 50% Akhir). Keputusan kini sedia untuk disahkan oleh Ketua Juri sebelum diserahkan kepada Ketua Urusetia.`,
+    summaryRows: [
+      { label: 'No. Rujukan', value: rec?.no_rujukan || '—' },
+      { label: 'Kategori', value: kat?.nama || katId },
+      { label: 'Peringkat Penilaian', value: isAwal ? 'Pusingan Awal (50%) → Sahkan Finalis' : 'Pusingan Akhir (50/50) → Sahkan Keputusan MC' }
+    ],
+    highlightTitle: 'Notis Sulit Penjurian',
+    highlightNote: 'Demi kerahsiaan dan integriti penjurian, markah serta kedudukan tidak dipaparkan dalam teks e-mel. Sila log masuk Google SSO ke Dashboard Tindakan Ketua Juri untuk menyemak dan mengesahkan.',
+    highlightTone: 'amber',
+    ctaLabel: 'Buka Dashboard Tindakan Ketua Juri',
+    ctaUrl: buildPortalDeepLink('tab=utama'),
+    refNo: rec?.no_rujukan || `KJ-${katId}`,
+    dedupeKey: `T10_${katId}_${pusinganLabel}`
+  });
+}
+
+function notifyEmailMcHandoffConfirmed(katId, rec) {
+  const kuEmails = getStaffEmailsByRoles(['KETUA_URUSETIA']);
+  const adminEmails = getStaffEmailsByRoles(['SUPER_ADMIN']);
+  if (!kuEmails.length && !adminEmails.length) return;
+  const kat = getKategori(katId);
+  queueOfficialEmail({
+    triggerCode: 'T11_SERAHAN_MC',
+    to: kuEmails.length ? kuEmails : adminEmails,
+    cc: kuEmails.length ? adminEmails : [],
+    recipientName: 'Ketua Urusetia Kolokium',
+    subjectCore: `SULIT: Keputusan Rasmi ${kat?.nama || katId} Sedia Dicetak untuk MC (${rec?.no_rujukan || ''})`,
+    badgeText: 'SULIT · SERAHAN KEPUTUSAN RASMI MC',
+    badgeTone: 'red',
+    introParagraph: `Dimaklumkan bahawa Ketua Juri telah menyemak dan mengesahkan keputusan muktamad (50% Awal + 50% Akhir) bagi kategori ${kat?.nama || katId}. Dokumen Skrip Rasmi Pengacara Majlis (MC) kini sedia dimuat turun atau dicetak dalam format A4 rasmi melalui Dashboard Tindakan Ketua Urusetia.`,
+    summaryRows: [
+      { label: 'No. Rujukan Rasmi', value: rec?.no_rujukan || '—' },
+      { label: 'Kategori', value: kat?.nama || katId },
+      { label: 'Disahkan Oleh', value: rec?.disahkan_oleh || 'Ketua Juri' },
+      { label: 'Masa Pengesahan', value: rec?.masa_disahkan || formatNowTime() }
+    ],
+    highlightTitle: 'Klasifikasi SULIT — Tiada Nama Pemenang Dalam E-mel',
+    highlightNote: 'Bagi mengelakkan kebocoran keputusan sebelum pengumuman rasmi Majlis Penutupan, senarai pemenang dan skor TIDAK disertakan di dalam e-mel ini. Sila akses melalui Google SSO Panel Ketua Urusetia sahaja.',
+    highlightTone: 'red',
+    ctaLabel: 'Buka Dashboard Tindakan & Cetak Skrip MC',
+    ctaUrl: buildPortalDeepLink('tab=utama'),
+    refNo: rec?.no_rujukan || `KEP-${katId}`
+  });
+}
+
+function notifyEmailNewsPublished(newsItem) {
+  if (!newsItem) return;
+  const targets = getStaffEmailsByRoles(['SUPER_ADMIN', 'KETUA_URUSETIA']);
+  if (!targets.length) return;
+  queueOfficialEmail({
+    triggerCode: 'T15_PUBLISITI_ADMIN',
+    to: targets,
+    recipientName: 'Super Admin & Ketua Urusetia',
+    subjectCore: `Berita Rasmi Diterbitkan: ${newsItem.tajuk} (${newsItem.news_id})`,
+    badgeText: `NEWS HARIAN · ${newsItem.kategori}`,
+    badgeTone: 'sky',
+    introParagraph: `Unit Publisiti telah menerbitkan berita rasmi baharu di Portal News Harian${newsItem.papar_ticker_led ? ' dan mengaktifkan suapan News Ticker di Mod LED Dewan Besar' : ''}.`,
+    summaryRows: [
+      { label: 'ID Berita', value: newsItem.news_id },
+      { label: 'Kategori', value: newsItem.kategori },
+      { label: 'Tajuk', value: newsItem.tajuk },
+      { label: 'Penulis', value: newsItem.penulis },
+      { label: 'Suapan LED Ticker', value: newsItem.papar_ticker_led ? 'AKTIF' : 'Tidak Aktif' }
+    ],
+    ctaLabel: 'Lihat Berita di Portal News Harian',
+    ctaUrl: buildPortalDeepLink('tab=news'),
+    refNo: newsItem.news_id
+  });
+}
+
+// --- HANTARAN PUKAL 1-KLIK (e-SIJIL PESERTA, e-SIJIL STAF, PERINGATAN H-1, RINGKASAN KU) ---
+function sendBulkEsijilPesertaEmails() {
+  if (!hasRole('SUPER_ADMIN', 'KETUA_URUSETIA')) return;
+  const activePeserta = state.peserta.filter(p => p.status_semakan === 'DILULUSKAN' && p.email_ketua);
+  if (!activePeserta.length) {
+    showToast('Tiada peserta berstatus DILULUSKAN dengan alamat e-mel ditemui.', 'warn');
+    return;
+  }
+  let sent = 0;
+  let queued = 0;
+  activePeserta.forEach(p => {
+    const isFin = isPesertaFinalist(p);
+    const kat = getKategori(p.kategori_id);
+    const res = queueOfficialEmail({
+      triggerCode: 'T06_ESIJIL_PESERTA',
+      to: p.email_ketua,
+      cc: getPesertaCcEmails(p),
+      recipientName: p.nama_ketua,
+      subjectCore: `e-Sijil Rasmi ${isFin ? 'Finalis' : 'Penyertaan'} Sedia Dimuat Turun (${p.peserta_id})`,
+      badgeText: isFin ? '★ e-SIJIL FINALIS SEDIA' : 'e-SIJIL PENYERTAAN SEDIA',
+      badgeTone: isFin ? 'gold' : 'emerald',
+      introParagraph: `Terima kasih atas penyertaan cemerlang Tuan/Puan dan pasukan dalam ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}). e-Sijil rasmi ${isFin ? 'Finalis Pusingan Akhir' : 'Penyertaan'} kini sedia untuk disemak dan dimuat turun dalam format A4 PDF.`,
+      summaryRows: [
+        { label: 'ID Penyertaan', value: p.peserta_id },
+        { label: 'Jenis Sijil', value: isFin ? 'e-Sijil Finalis Pusingan Akhir' : 'e-Sijil Penyertaan Rasmi' },
+        { label: 'Kategori', value: kat?.nama || p.kategori_id },
+        { label: 'Tajuk', value: p.tajuk }
+      ],
+      highlightTitle: 'Cara Muat Turun e-Sijil (Individu & Ahli Pasukan)',
+      highlightNote: `Masukkan e-mel berdaftar (${p.email_ketua} atau e-mel ahli pasukan) bersama ID Penyertaan "${p.peserta_id}" di ruangan Semak e-Sijil Rasmi melalui pautan di bawah.`,
+      highlightTone: 'emerald',
+      ctaLabel: 'Muat Turun e-Sijil A4 PDF',
+      ctaUrl: buildPortalDeepLink('tab=esijil'),
+      refNo: `SJL-${p.peserta_id}`,
+      attachmentNote: `eSijil_${isFin ? 'Finalis' : 'Peserta'}_${p.peserta_id}.pdf (Fasa 1 GAS).`,
+      silent: true
+    });
+    if (res.sent) {
+      if (res.log.status === 'BARIS_GILIR') queued++; else sent++;
+    }
+  });
+  recordAudit('NOTIFIKASI_EMEL', 'PUKAL_ESIJIL_PESERTA', `Menghantar ${sent} e-mel e-Sijil Peserta/Finalis${queued ? ` (+${queued} baris gilir)` : ''}.`);
+  renderChrome();
+  renderCurrentPage();
+  showToast(`🎓 Berjaya menjana ${sent} e-mel rasmi e-Sijil Peserta/Finalis${queued ? ` (${queued} dalam baris gilir kuota)` : ''}!`);
+}
+
+function sendBulkEsijilStafEmails() {
+  if (!hasRole('SUPER_ADMIN', 'KETUA_URUSETIA')) return;
+  const staff = (state.ssoProfiles || []).filter(u =>
+    u && u.email && u.status_aktif !== false && u.id !== 'guest' &&
+    !u.peranan.includes('PESERTA_KETUA') && !u.peranan.includes('PESERTA_AHLI')
+  );
+  if (!staff.length) {
+    showToast('Tiada akaun panel juri atau staf aktif ditemui.', 'warn');
+    return;
+  }
+  let sent = 0;
+  let queued = 0;
+  staff.forEach(u => {
+    const roleNames = (u.peranan || []).map(r => ROLE_META[r]?.label || r).join(' / ');
+    const res = queueOfficialEmail({
+      triggerCode: 'T13_ESIJIL_STAF',
+      to: u.email,
+      recipientName: u.nama,
+      subjectCore: `e-Sijil Penghargaan Rasmi ${u.juri_gelaran || roleNames} (${state.edisiAktif.tahun})`,
+      badgeText: 'e-SIJIL PENGHARGAAN PANEL & URUSETIA',
+      badgeTone: 'gold',
+      introParagraph: `Pihak penganjur merakamkan setinggi-tinggi penghargaan dan ucapan terima kasih atas sumbangan serta komitmen Tuan/Puan sebagai ${u.juri_gelaran || roleNames} dalam menjayakan ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}).`,
+      summaryRows: [
+        { label: 'Nama Penerima', value: u.nama },
+        { label: 'Peranan / Jawatan', value: u.juri_gelaran || roleNames },
+        { label: 'Organisasi', value: u.organisasi || '—' },
+        { label: 'E-mel Berdaftar', value: u.email }
+      ],
+      highlightTitle: 'Pengesahan Muat Turun e-Sijil Staf / Juri',
+      highlightNote: `Sila masukkan e-mel berdaftar anda (${u.email}) di ruangan Semak e-Sijil Rasmi (tab Pengesahan Staf/Juri) untuk memuat turun e-Sijil Penghargaan A4 PDF.`,
+      highlightTone: 'emerald',
+      ctaLabel: 'Muat Turun e-Sijil Penghargaan',
+      ctaUrl: buildPortalDeepLink('tab=esijil'),
+      refNo: `SJL-STF-${String(u.id).toUpperCase().slice(0, 8)}`,
+      attachmentNote: `eSijil_Penghargaan_${String(u.id).slice(0, 10)}.pdf (Fasa 1 GAS).`,
+      silent: true
+    });
+    if (res.sent) {
+      if (res.log.status === 'BARIS_GILIR') queued++; else sent++;
+    }
+  });
+  recordAudit('NOTIFIKASI_EMEL', 'PUKAL_ESIJIL_STAF', `Menghantar ${sent} e-mel e-Sijil Penghargaan Panel Juri & Urusetia${queued ? ` (+${queued} baris gilir)` : ''}.`);
+  renderChrome();
+  renderCurrentPage();
+  showToast(`🏆 Berjaya menjana ${sent} e-mel rasmi e-Sijil Penghargaan Juri & Urusetia${queued ? ` (${queued} baris gilir)` : ''}!`);
+}
+
+function sendBulkH1ReminderEmails() {
+  if (!hasRole('SUPER_ADMIN', 'KETUA_URUSETIA')) return;
+  const targets = [];
+  state.peserta.filter(p => p.status_semakan === 'DILULUSKAN' && p.email_ketua).forEach(p => {
+    const v = getVenue(p.venue_awal_id);
+    targets.push({
+      to: p.email_ketua,
+      cc: getPesertaCcEmails(p),
+      nama: p.nama_ketua,
+      role: isPesertaFinalist(p) ? 'Finalis Pusingan Akhir' : 'Pembentang Rasmi',
+      detail: `${p.peserta_id} · ${v ? `${v.kod} (${v.nama})` : p.venue_awal_id} · Slot ${p.masa_slot || '08:30 AM'}`,
+      url: buildPortalDeepLink(isPesertaFinalist(p) ? `tab=finalis&id=${encodeURIComponent(p.peserta_id)}` : `tab=semak&id=${encodeURIComponent(p.peserta_id)}`)
+    });
+  });
+  getAppointedJudges().forEach(j => {
+    if (!j.email) return;
+    targets.push({
+      to: j.email,
+      cc: [],
+      nama: j.nama,
+      role: j.juri_gelaran || 'Panel Juri',
+      detail: `Venue Jagaan: ${(j.assignedVenues || []).join(', ') || 'Semua Venue'}`,
+      url: buildPortalDeepLink('tab=utama')
+    });
+  });
+  if (!targets.length) {
+    showToast('Tiada penerima aktif bagi Peringatan H-1.', 'warn');
+    return;
+  }
+  let sent = 0;
+  let queued = 0;
+  targets.forEach((t, idx) => {
+    const res = queueOfficialEmail({
+      triggerCode: 'T14_PERINGATAN_H1',
+      to: t.to,
+      cc: t.cc,
+      recipientName: t.nama,
+      subjectCore: `PERINGATAN H-1: Jadual & Persediaan ${state.edisiAktif.nama_program} (${state.edisiAktif.tarikh})`,
+      badgeText: '⏰ PERINGATAN RASMI H-1',
+      badgeTone: 'gold',
+      introParagraph: `Ini adalah peringatan mesra sehari sebelum berlangsungnya ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}). Mohon Tuan/Puan memastikan persediaan bahan pembentangan, akses Google SSO serta kehadiran mengikut jadual yang ditetapkan.`,
+      summaryRows: [
+        { label: 'Tarikh Program', value: state.edisiAktif.tarikh || '12 – 13 Ogos 2027' },
+        { label: 'Lokasi Utama', value: state.edisiAktif.lokasi_utama || 'Dewan Besar & Bilik Seminar Utama, Perak Tengah' },
+        { label: 'Peranan Anda', value: t.role },
+        { label: 'Butiran Tugasan / Venue', value: t.detail }
+      ],
+      highlightTitle: 'Senarai Semak Pantas',
+      highlightNote: 'Hadir 30 minit lebih awal untuk pendaftaran kaunter/lapor diri, pastikan peranti mempunyai sambungan internet (mod luar talian turut disokong bagi Panel Juri), dan semak Live Dashboard untuk giliran semasa.',
+      highlightTone: 'amber',
+      ctaLabel: 'Buka Portal Rasmi Kolokium',
+      ctaUrl: t.url,
+      refNo: `H1-${getEditionShortPrefix()}-${String(idx + 1).padStart(3, '0')}`,
+      silent: true
+    });
+    if (res.sent) {
+      if (res.log.status === 'BARIS_GILIR') queued++; else sent++;
+    }
+  });
+  recordAudit('NOTIFIKASI_EMEL', 'PUKAL_PERINGATAN_H1', `Menghantar ${sent} e-mel Peringatan H-1 kepada Pembentang & Panel Juri${queued ? ` (+${queued} baris gilir)` : ''}.`);
+  renderChrome();
+  renderCurrentPage();
+  showToast(`⏰ Berjaya menjana ${sent} e-mel Peringatan Rasmi H-1${queued ? ` (${queued} baris gilir)` : ''}!`);
+}
+
+function sendKetuaUrusetiaDigestEmail() {
+  if (!hasRole('SUPER_ADMIN', 'KETUA_URUSETIA')) return;
+  const kuEmails = getStaffEmailsByRoles(['KETUA_URUSETIA']);
+  const adminEmails = getStaffEmailsByRoles(['SUPER_ADMIN']);
+  const targets = kuEmails.length ? kuEmails : adminEmails;
+  if (!targets.length) {
+    showToast('Tiada e-mel Ketua Urusetia / Super Admin ditemui.', 'warn');
+    return;
+  }
+  const menunggu = state.peserta.filter(p => p.status_semakan === 'MENUNGGU');
+  const perluKemaskini = state.peserta.filter(p => p.status_semakan === 'PERLU_KEMASKINI');
+  const diluluskan = state.peserta.filter(p => p.status_semakan === 'DILULUSKAN');
+  const queuedDigestItems = (state.emailLogs || []).filter(l => l.trigger_code === 'T09_TINDAKAN_KU' && l.status === 'BARIS_GILIR');
+
+  const res = queueOfficialEmail({
+    triggerCode: 'T09_TINDAKAN_KU',
+    to: targets,
+    cc: kuEmails.length ? adminEmails : [],
+    recipientName: 'Ketua Urusetia Kolokium',
+    subjectCore: `Ringkasan Berkala Pendaftaran (${menunggu.length} Menunggu · ${perluKemaskini.length} Perlu Kemaskini)`,
+    badgeText: 'RINGKASAN BERKALA (DIGEST)',
+    badgeTone: 'sky',
+    introParagraph: `Berikut ialah laporan ringkasan pendaftaran semasa bagi ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}) untuk tindakan semakan pihak Ketua Urusetia.`,
+    summaryRows: [
+      { label: 'Jumlah Keseluruhan Penyertaan', value: `${state.peserta.length} penyertaan` },
+      { label: 'Menunggu Semakan Baharu', value: `${menunggu.length} penyertaan` },
+      { label: 'Perlu Kemaskini Peserta', value: `${perluKemaskini.length} penyertaan` },
+      { label: 'Diluluskan Aktif', value: `${diluluskan.length} penyertaan` },
+      { label: 'Rekod Baris Gilir Digabungkan', value: `${queuedDigestItems.length} notifikasi tertunda` }
+    ],
+    highlightTitle: 'Senarai ID Menunggu Semakan',
+    highlightNote: menunggu.length
+      ? menunggu.slice(0, 8).map(p => `${p.peserta_id} (${p.nama_ketua})`).join(' · ') + (menunggu.length > 8 ? ` ... dan ${menunggu.length - 8} lagi.` : '')
+      : 'Tiada pendaftaran berstatus MENUNGGU buat masa ini — semua telah disemak!',
+    highlightTone: menunggu.length ? 'amber' : 'emerald',
+    ctaLabel: 'Buka Senarai & Pembetulan Pendaftaran',
+    ctaUrl: buildPortalDeepLink('tab=utama'),
+    refNo: `DGS-${getEditionShortPrefix()}-${String(Date.now()).slice(-4)}`
+  });
+
+  if (res.sent) {
+    queuedDigestItems.forEach(item => {
+      item.status = 'DIHANTAR';
+      item.status_note = `Digabungkan dalam e-mel Ringkasan Berkala (${res.log.ref_no}).`;
+    });
+    saveStateToStorage();
+    recordAudit('NOTIFIKASI_EMEL', 'HANTAR_DIGEST_KU', `Menghantar Ringkasan Berkala (${menunggu.length} menunggu) kepada Ketua Urusetia.`);
+    renderChrome();
+    renderCurrentPage();
+  }
+}
+
+function resendEmailLog(logId) {
+  if (!hasRole('SUPER_ADMIN', 'KETUA_URUSETIA')) return;
+  const orig = (state.emailLogs || []).find(l => l.log_id === logId);
+  if (!orig) return;
+  orig.resend_count = (orig.resend_count || 0) + 1;
+  const copy = deepClone(orig);
+  copy.log_id = `EML-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  copy.tarikh_iso = getTodayIsoDateKey();
+  copy.masa = formatNowTime();
+  copy.status = 'DIHANTAR';
+  copy.status_note = `Hantaran semula kali ke-${orig.resend_count} oleh ${getSsoUser().nama} (Dwiformat HTML + Teks Biasa).`;
+  copy.dedupe_key = '';
+  state.emailLogs.unshift(copy);
+  if (state.emailLogs.length > 200) state.emailLogs = state.emailLogs.slice(0, 200);
+  ui.lastGeneratedEmailId = copy.log_id;
+  recordAudit('NOTIFIKASI_EMEL', 'HANTAR_SEMULA_EMEL', `Menghantar semula ${orig.trigger_short} (${orig.ref_no}) kepada ${orig.to}.`);
+  renderChrome();
+  renderCurrentPage();
+  showToast(`↻ E-mel rasmi (${orig.ref_no}) berjaya dihantar semula kepada ${orig.to}!`);
+}
+
+function exportEmailLogsCsv() {
+  if (!hasRole('SUPER_ADMIN', 'KETUA_URUSETIA')) return;
+  const rows = [
+    ['No_Rujukan', 'Tarikh', 'Masa', 'Kod_Pencetus', 'Nama_Pencetus', 'Penerima_To', 'CC', 'Subjek', 'Pautan_CTA', 'Status', 'Catatan_Penghantaran']
+  ];
+  (state.emailLogs || []).forEach(l => {
+    rows.push([
+      l.ref_no,
+      l.tarikh_iso,
+      l.masa,
+      l.trigger_code,
+      l.trigger_label,
+      l.to,
+      l.cc || '',
+      l.subject,
+      l.cta_url,
+      l.status,
+      l.status_note || ''
+    ]);
+  });
+  const csvContent = '\uFEFF' + rows.map(r => r.map(csvEscapeCell).join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Log_Emel_Rasmi_${state.edisiAktif.edisi_id || 'KOL2027'}_${getTodayIsoDateKey()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 150);
+  recordAudit('NOTIFIKASI_EMEL', 'EKSPORT_LOG_EMEL_CSV', `Mengeksport ${state.emailLogs.length} rekod Log_Emel ke CSV.`);
+  showToast(`⬇ Fail CSV Log_Emel (${state.emailLogs.length} rekod) berjaya dimuat turun!`);
+}
+
 function refreshIcons() {
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
@@ -911,6 +2198,7 @@ function initApp() {
 
   try {
     loadStateFromStorage();
+    seedDemoEmailLogsIfNeeded();
     loadJuriOfflineStore();
     const savedVis = localStorage.getItem('kolokium_perak_visitor');
     if (savedVis) {
@@ -1060,7 +2348,8 @@ function getNavItemsForRole(role) {
         { id: 'ku_tindakan', label: 'Dashboard Tindakan & MC', icon: 'bell-ring', badgeCount: getKetuaUrusetiaPendingMcCount() },
         { id: 'ku_stats', label: 'Statistik Dashboard', icon: 'pie-chart' },
         { id: 'ku_peserta', label: 'Senarai & Pembetulan Pendaftaran', icon: 'clipboard-list' },
-        { id: 'ku_keputusan', label: 'Progress & Keputusan Penjurian', icon: 'trophy' }
+        { id: 'ku_keputusan', label: 'Progress & Keputusan Penjurian', icon: 'trophy' },
+        { id: 'ku_emel', label: 'Log E-mel Rasmi', icon: 'mail', badgeCount: (state.emailLogs || []).filter(l => l.status === 'BARIS_GILIR').length }
       ];
     case 'URUSETIA_VENUE':
       return [
@@ -1085,6 +2374,7 @@ function getNavItemsForRole(role) {
         { id: 'admin_urusetia', label: 'Pendaftaran & Statistik', icon: 'clipboard-list' },
         { id: 'admin_moderasi', label: 'Tindakan & Keputusan 50/50', icon: 'trophy', badgeCount: getKetuaJuriPendingApprovalCount() + getKetuaUrusetiaPendingMcCount() },
         { id: 'admin_news', label: 'News & Publisiti', icon: 'newspaper' },
+        { id: 'admin_emel', label: 'Notifikasi E-mel', icon: 'mail', badgeCount: (state.emailLogs || []).filter(l => l.status === 'BARIS_GILIR').length },
         { id: 'admin_edisi', label: 'Edisi, Data & Audit', icon: 'settings' }
       ];
     default: // AWAM (Portal Umum — Tiada menu staf/admin/juri!)
@@ -1285,7 +2575,8 @@ function getMobileBottomNavItems(role) {
         { id: 'ku_tindakan', label: 'Tindakan', icon: 'bell-ring', badge: getKetuaUrusetiaPendingMcCount(), active: isNavItemActive('ku_tindakan'), onClick: "navigate('ku_tindakan')" },
         { id: 'ku_stats', label: 'Statistik', icon: 'pie-chart', active: isNavItemActive('ku_stats'), onClick: "navigate('ku_stats')" },
         { id: 'ku_peserta', label: 'Peserta', icon: 'clipboard-list', active: isNavItemActive('ku_peserta'), onClick: "navigate('ku_peserta')" },
-        { id: 'ku_keputusan', label: 'Keputusan', icon: 'trophy', active: isNavItemActive('ku_keputusan'), onClick: "navigate('ku_keputusan')" }
+        { id: 'ku_keputusan', label: 'Keputusan', icon: 'trophy', active: isNavItemActive('ku_keputusan'), onClick: "navigate('ku_keputusan')" },
+        { id: 'ku_emel', label: 'E-mel', icon: 'mail', badge: (state.emailLogs || []).filter(l => l.status === 'BARIS_GILIR').length, active: isNavItemActive('ku_emel'), onClick: "navigate('ku_emel')" }
       ];
     case 'URUSETIA_VENUE':
       return [
@@ -1314,7 +2605,7 @@ function getMobileBottomNavItems(role) {
         { id: 'admin_venues', label: 'Venue', icon: 'building-2', active: isNavItemActive('admin_venues'), onClick: "navigate('admin_venues')" },
         { id: 'admin_urusetia', label: 'Daftar', icon: 'clipboard-list', active: isNavItemActive('admin_urusetia'), onClick: "navigate('admin_urusetia')" },
         { id: 'admin_moderasi', label: 'Keputusan', icon: 'trophy', badge: getKetuaJuriPendingApprovalCount() + getKetuaUrusetiaPendingMcCount(), active: isNavItemActive('admin_moderasi'), onClick: "navigate('admin_moderasi')" },
-        { id: 'more', label: 'Lagi', icon: 'menu', active: isNavItemActive('admin_operasi') || isNavItemActive('admin_led') || isNavItemActive('admin_news') || isNavItemActive('admin_edisi'), onClick: 'openMobileMoreMenu()' }
+        { id: 'more', label: 'Lagi', icon: 'menu', active: isNavItemActive('admin_operasi') || isNavItemActive('admin_led') || isNavItemActive('admin_news') || isNavItemActive('admin_emel') || isNavItemActive('admin_edisi'), onClick: 'openMobileMoreMenu()' }
       ];
     default: // AWAM
       return [
@@ -1353,6 +2644,7 @@ function openMobileMoreMenu() {
         { label: 'Operasi Venue (V1–V6)', desc: 'YouTube Live, aturcara, pembentang & finalis hadir', icon: 'radio', action: "closeModal(); navigate('admin_operasi');" },
         { label: 'Kawalan & Banner LED Dewan Besar', desc: 'Muat naik banner majlis & atur susun atur LED', icon: 'monitor', action: "closeModal(); navigate('admin_led');" },
         { label: 'News & Publisiti', desc: 'Terbit, sunting berita & kawalan LED Ticker', icon: 'newspaper', action: "closeModal(); navigate('admin_news');" },
+        { label: 'Pusat Notifikasi & Log E-mel Rasmi', desc: 'Kuota GAS, 15 pencetus automatik, pratonton HTML/Teks & pukal', icon: 'mail', action: "closeModal(); navigate('admin_emel');" },
         { label: 'Edisi, Data, Backup & Reset', desc: 'Export/Import JSON, Jana Tahun Baharu & Reset', icon: 'settings', action: "closeModal(); navigate('admin_edisi');" },
         { label: 'Mod LED Dewan Besar', desc: 'Lancar paparan skrin penuh dewan', icon: 'monitor', action: 'closeModal(); openLedMode();' },
         { label: 'Log Keluar ke Portal Awam', desc: 'Tamat sesi Super Admin', icon: 'log-out', action: "closeModal(); switchSsoProfile('guest');" }
@@ -1402,6 +2694,7 @@ function isNavItemActive(itemId) {
   if (itemId === 'ku_stats') return ui.currentPage === 'ketua_urusetia' && ui.kuTab === 'stats';
   if (itemId === 'ku_peserta') return ui.currentPage === 'ketua_urusetia' && ui.kuTab === 'peserta';
   if (itemId === 'ku_keputusan') return ui.currentPage === 'ketua_urusetia' && ui.kuTab === 'keputusan';
+  if (itemId === 'ku_emel') return ui.currentPage === 'ketua_urusetia' && ui.kuTab === 'emel';
   if (itemId === 'news_cms') return ui.currentPage === 'news' && ui.newsTab === 'cms';
   if (itemId === 'news_portal') return ui.currentPage === 'news' && ui.newsTab === 'portal';
   if (itemId === 'admin_users') return ui.currentPage === 'admin' && ui.adminPanelTab === 'users';
@@ -1411,6 +2704,7 @@ function isNavItemActive(itemId) {
   if (itemId === 'admin_urusetia') return ui.currentPage === 'admin' && ui.adminPanelTab === 'urusetia';
   if (itemId === 'admin_moderasi') return ui.currentPage === 'admin' && ui.adminPanelTab === 'moderasi';
   if (itemId === 'admin_news') return ui.currentPage === 'admin' && ui.adminPanelTab === 'news';
+  if (itemId === 'admin_emel') return ui.currentPage === 'admin' && ui.adminPanelTab === 'emel';
   if (itemId === 'admin_edisi') return ui.currentPage === 'admin' && ui.adminPanelTab === 'edisi';
   return ui.currentPage === itemId;
 }
@@ -3626,6 +4920,7 @@ function confirmFinalistPresence(pesertaId, venueId, kaedah = 'KAUNTER_URUSETIA'
   p.disahkan_hadir_oleh = `${actor.nama} (${hasRole('SUPER_ADMIN') ? 'Super Admin' : 'Urusetia Venue'})`;
 
   recordAudit('KEHADIRAN_FINALIS', 'SAH_HADIR_FINALIS', `${p.disahkan_hadir_oleh} mengesahkan kehadiran finalis ${p.nama_ketua} (${p.peserta_id}) di ${v.kod} — penjurian finalis dibuka.`);
+  notifyEmailFinalistCheckedIn(p, v);
   renderCurrentPage();
   showToast(`✔ Kehadiran finalis ${p.nama_ketua} (${p.peserta_id}) disahkan oleh Urusetia ${v.kod}! Penjurian kini terbuka di ruangan Juri Finalis.`);
 }
@@ -3935,6 +5230,7 @@ function handleDaftarSubmit(e) {
   state.peserta.unshift(newPeserta);
   const ssoIds = syncParticipantSsoAccounts(newPeserta);
   recordAudit('PENDAFTARAN', 'DAFTAR_PESERTA_SSO', `${nama} (${newId}) mendaftar kategori ${kat.nama} · Status: ${initialStatus} · Pengakuan syarat disahkan · Auto-SSO diaktifkan (${1 + ahliDetail.filter(a => a.email).length} akaun).`);
+  notifyEmailParticipantRegistered(newPeserta, 'BORANG_AWAM');
 
   // Reset draf foto selepas berjaya
   ui.daftarPhotoDataUrl = '';
@@ -4931,6 +6227,7 @@ function savePesertaEditModal(e, pesertaId) {
 
   syncParticipantSsoAccounts(p);
   recordAudit('PORTAL_PESERTA', wasNeedFix ? 'PESERTA_HANTAR_PEMBETULAN' : 'PESERTA_EDIT', `${p.nama_ketua} (${p.peserta_id}) membuat suntingan kali ke-${p.edit_count}/${max}${wasNeedFix ? ' · Status kembali ke MENUNGGU untuk semakan Ketua Urusetia' : ''}.`);
+  notifyEmailParticipantEdited(p, wasNeedFix);
   closeModal();
   renderChrome();
   renderCurrentPage();
@@ -5056,6 +6353,18 @@ function checkAutoReadyForKetuaJuri(katId) {
   if (info.allScored) {
     rec.status = 'PERLU_SAH_KETUA_JURI';
     recordAudit('PENJURIAN', 'SEDIA_SAH_KETUA_JURI', `Semua markah akhir kategori ${getKategori(katId).nama} selesai — notifikasi tindakan dihantar kepada Ketua Juri.`);
+    notifyEmailKetuaJuriReady(katId, 'AKHIR');
+  }
+}
+
+function checkAutoReadyAwalForKetuaJuri(katId) {
+  const rec = getFinalisAwalRecord(katId);
+  if (rec.status !== 'MENUNGGU_JURI') return;
+  const info = getCategoryAwalRanked(katId);
+  if (info.allScored) {
+    rec.status = 'PERLU_SAH_KETUA_JURI';
+    recordAudit('PENJURIAN', 'SEDIA_SAH_FINALIS_AWAL', `Semua markah Pusingan Awal kategori ${getKategori(katId).nama} selesai — notifikasi tindakan dihantar kepada Ketua Juri.`);
+    notifyEmailKetuaJuriReady(katId, 'AWAL');
   }
 }
 
@@ -5492,6 +6801,7 @@ function handleApproveFinalisAwalKetuaJuri(e, katId) {
   rec.catatan_ketua_juri = catatan || `Senarai Top-${info.topK.length} Finalis Pusingan Awal bagi ${kat.nama} disemak dan disahkan oleh Ketua Juri.`;
 
   recordAudit('PENJURIAN', 'SAH_FINALIS_AWAL_KETUA_JURI', `${rec.disahkan_oleh} mengesahkan senarai Top-${info.topK.length} Finalis Pusingan Awal ${kat.nama} (${rec.no_rujukan}) & menyerahkan kepada Ketua Urusetia.`);
+  notifyEmailFinalistsConfirmed(katId, info.topK, rec);
   renderChrome();
   renderCurrentPage();
   showToast(`✔ Senarai Top-${info.topK.length} Finalis ${kat.nama} (${rec.no_rujukan}) disahkan & diserahkan kepada Ketua Urusetia untuk cetakan rasmi A4!`);
@@ -5736,6 +7046,7 @@ function handleApproveKeputusanKetuaJuri(e, katId) {
   rec.catatan_ketua_juri = catatan || `Keputusan muktamad kategori ${kat.nama} disemak dan disahkan oleh Ketua Juri.`;
 
   recordAudit('PENJURIAN', 'SAH_SERAH_KETUA_URUSETIA', `${rec.disahkan_oleh} mengesahkan keputusan rasmi ${kat.nama} (${rec.no_rujukan}) dan menyerahkan kepada Ketua Urusetia.`);
+  notifyEmailMcHandoffConfirmed(katId, rec);
   renderChrome();
   renderCurrentPage();
   showToast(`✔ Keputusan rasmi ${kat.nama} (${rec.no_rujukan}) disahkan & diserahkan! Balloon Notifikasi telah dihantar kepada Ketua Urusetia.`);
@@ -7326,6 +8637,7 @@ function finalizeJudgeScore(pesertaId, pusingan, total100) {
 
   persistJuriOfflineStore();
   if (pusingan === 'AKHIR') checkAutoReadyForKetuaJuri(p.kategori_id);
+  else checkAutoReadyAwalForKetuaJuri(p.kategori_id);
   recordAudit('PENJURIAN', 'KUNCI_MARKAH', `${juriLabel} menandakan Akuan Integriti & mengunci markah ${Number(total100).toFixed(2)} bagi ${pesertaId} (${pusingan}).`);
   renderChrome();
   renderCurrentPage();
@@ -8241,7 +9553,7 @@ function submitVenueAttendance(e, venueId) {
   ui.visitorProfile = { visitor_id: visitorId, kod_resit: kodResit, nama, kategori, kod_org, organisasi, daerah, negeri, email };
   try { localStorage.setItem('kolokium_perak_visitor', JSON.stringify(ui.visitorProfile)); } catch (err) {}
 
-  state.kehadiranVenue.unshift({
+  const attEntry = {
     id: `HDR-${String(state.kehadiranVenue.length + 1).padStart(3, '0')}`,
     kod_resit: kodResit,
     visitor_id: visitorId,
@@ -8254,7 +9566,8 @@ function submitVenueAttendance(e, venueId) {
     daerah: daerah || '—',
     negeri: negeri || '—',
     email
-  });
+  };
+  state.kehadiranVenue.unshift(attEntry);
 
   const v = getVenue(venueId);
   if (v) v.penonton = (v.penonton || 0) + 1;
@@ -8265,6 +9578,7 @@ function submitVenueAttendance(e, venueId) {
   ui.liveMobileSelectedVenueId = venueId;
   ui.currentPage = 'live';
   saveStateToStorage();
+  notifyEmailVisitorFirstCheckin(attEntry, v);
 
   closeModal();
   renderChrome();
@@ -9262,6 +10576,7 @@ function saveAddPresenter(e, venueId) {
   state.peserta.push(newP);
   if (emailKetua) syncParticipantSsoAccounts(newP);
   recordAudit('URUSETIA_VENUE', 'TAMBAH_PEMBENTANG', `Menambah pembentang ${nama} (${newId}) di ${v.kod} beserta akses SSO.`);
+  if (emailKetua) notifyEmailParticipantRegistered(newP, 'URUSETIA_VENUE');
 
   closeModal();
   renderChrome();
@@ -10485,7 +11800,7 @@ function handlePublishNews(e) {
   const roleLabel = hasRole('SUPER_ADMIN') ? 'Super Admin' : 'Unit Publisiti';
   const warnaEl = document.getElementById('cms-warna');
   const pinnedEl = document.getElementById('cms-pinned');
-  state.news.unshift({
+  const newNewsItem = {
     news_id: newId,
     tarikh: `12 Ogos ${state.edisiAktif.tahun} · ${formatNowTime()}`,
     kategori: document.getElementById('cms-kat').value,
@@ -10496,8 +11811,10 @@ function handlePublishNews(e) {
     papar_ticker_led: document.getElementById('cms-ticker').checked,
     pinned: pinnedEl ? pinnedEl.checked : false,
     warna_kad: warnaEl ? warnaEl.value : 'from-neutral-900 to-amber-900'
-  });
+  };
+  state.news.unshift(newNewsItem);
   recordAudit('PUBLISITI', 'TERBIT_NEWS', `Menerbitkan berita baharu ${newId}: "${tajuk}".`);
+  notifyEmailNewsPublished(newNewsItem);
   ui.newsTab = 'portal';
   renderChrome();
   renderCurrentPage();
@@ -10860,7 +12177,8 @@ function renderKetuaUrusetiaWorkspace(embeddedInAdmin = false) {
   }
 
   const kuPendingMc = getKetuaUrusetiaPendingMcCount();
-  const effectiveTab = embeddedInAdmin && (ui.kuTab === 'tindakan' || ui.kuTab === 'keputusan') ? 'stats' : ui.kuTab;
+  const kuQueuedEmail = (state.emailLogs || []).filter(l => l.status === 'BARIS_GILIR').length;
+  const effectiveTab = embeddedInAdmin && (ui.kuTab === 'tindakan' || ui.kuTab === 'keputusan' || ui.kuTab === 'emel') ? 'stats' : ui.kuTab;
 
   return `
   <div class="space-y-6 view-enter">
@@ -10878,7 +12196,9 @@ function renderKetuaUrusetiaWorkspace(embeddedInAdmin = false) {
                 ? 'Statistik Dashboard Program'
                 : effectiveTab === 'peserta'
                   ? 'Senarai Pendaftaran &amp; Pembetulan Peserta'
-                  : 'Progress Penjurian &amp; Keputusan Rasmi (50/50)'}
+                  : effectiveTab === 'emel'
+                    ? 'Log &amp; Pusat Notifikasi E-mel Rasmi'
+                    : 'Progress Penjurian &amp; Keputusan Rasmi (50/50)'}
           </h2>
         </div>
         <div class="inline-flex flex-wrap rounded-xl bg-white p-1 border border-[#E5E2DA] shadow-sm gap-1">
@@ -10889,6 +12209,10 @@ function renderKetuaUrusetiaWorkspace(embeddedInAdmin = false) {
           <button onclick="ui.kuTab='stats'; renderChrome(); renderCurrentPage();" class="px-3.5 py-2 rounded-lg text-xs font-bold transition ${effectiveTab === 'stats' ? 'bg-[#111318] text-amber-300' : 'text-slate-600'}">Statistik</button>
           <button onclick="ui.kuTab='peserta'; renderChrome(); renderCurrentPage();" class="px-3.5 py-2 rounded-lg text-xs font-bold transition ${effectiveTab === 'peserta' ? 'bg-[#111318] text-amber-300' : 'text-slate-600'}">Pendaftaran (${state.peserta.length})</button>
           <button onclick="ui.kuTab='keputusan'; renderChrome(); renderCurrentPage();" class="px-3.5 py-2 rounded-lg text-xs font-bold transition ${effectiveTab === 'keputusan' ? 'bg-[#111318] text-amber-300' : 'text-slate-600'}">Keputusan &amp; Progress Juri</button>
+          <button onclick="ui.kuTab='emel'; renderChrome(); renderCurrentPage();" class="px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${effectiveTab === 'emel' ? 'bg-[#111318] text-amber-300' : 'text-slate-600'}">
+            <span>Log E-mel (${(state.emailLogs || []).length})</span>
+            ${kuQueuedEmail > 0 ? `<span class="balloon-badge">${kuQueuedEmail}</span>` : ''}
+          </button>
         </div>
       </div>
     ` : `
@@ -10908,6 +12232,7 @@ function renderKetuaUrusetiaWorkspace(embeddedInAdmin = false) {
     ${effectiveTab === 'stats' ? renderKuStatsTab() : ''}
     ${effectiveTab === 'peserta' ? renderKuPesertaTab() : ''}
     ${effectiveTab === 'keputusan' && !embeddedInAdmin ? renderKuKeputusanTab() : ''}
+    ${effectiveTab === 'emel' && !embeddedInAdmin ? renderEmailNotificationCenter(true) : ''}
   </div>`;
 }
 
@@ -11208,6 +12533,8 @@ function saveKuEditPeserta(e, pesertaId) {
   }
 
   const user = getSsoUser();
+  const oldStatus = p.status_semakan;
+  const oldCatatan = p.catatan_status || '';
   p.nama_ketua = document.getElementById('ku-e-nama').value.trim();
   p.organisasi = document.getElementById('ku-e-org').value.trim();
   const nextAhliNames = document.getElementById('ku-e-ahli').value.split(',').map(s => s.trim()).filter(Boolean);
@@ -11236,6 +12563,9 @@ function saveKuEditPeserta(e, pesertaId) {
 
   syncParticipantSsoAccounts(p);
   recordAudit('KETUA_URUSETIA', 'PEMBETULAN_PENDAFTARAN', `Membetulkan rekod ${p.peserta_id} (${p.nama_ketua} · ${meta.label}${catatan ? ` · Catatan: ${catatan}` : ''}).`);
+  if (oldStatus !== newStatus || (catatan && catatan !== oldCatatan)) {
+    notifyEmailStatusChanged(p, oldStatus, p.status_dikemaskini_oleh);
+  }
   closeModal();
   renderChrome();
   renderCurrentPage();
@@ -11514,8 +12844,552 @@ function renderSuperAdmin() {
     ${ui.adminPanelTab === 'urusetia' ? renderKetuaUrusetiaWorkspace(true) : ''}
     ${ui.adminPanelTab === 'moderasi' ? renderAdminModerasiAndActionsTab() : ''}
     ${ui.adminPanelTab === 'news' ? renderNews(true) : ''}
+    ${ui.adminPanelTab === 'emel' ? renderEmailNotificationCenter(false) : ''}
     ${ui.adminPanelTab === 'edisi' ? renderAdminEdisiAndAuditTab() : ''}
   </div>`;
+}
+
+// ==========================================================================
+// PUSAT NOTIFIKASI & LOG E-MEL RASMI (SUPER ADMIN & KETUA URUSETIA)
+// ==========================================================================
+function renderEmailNotificationCenter(readOnlyConfig = false) {
+  const cfg = state.emailConfig || {};
+  const logs = state.emailLogs || [];
+  const sentToday = getTodaySentEmailCount();
+  const quotaMax = Number(cfg.kuota_harian || 1500);
+  const quotaPct = Math.min(100, Math.round((sentToday / Math.max(1, quotaMax)) * 100));
+  const queuedCount = logs.filter(l => l.status === 'BARIS_GILIR').length;
+  const activeTriggersCount = EMAIL_TRIGGERS_CATALOG.filter(t => cfg.triggers?.[t.code] !== false).length;
+
+  const q = (ui.emailSearchQuery || '').trim().toLowerCase();
+  const filteredLogs = logs.filter(l => {
+    if (ui.emailFilterTrigger !== 'ALL' && l.trigger_code !== ui.emailFilterTrigger) return false;
+    if (ui.emailFilterStatus !== 'ALL' && l.status !== ui.emailFilterStatus) return false;
+    if (q) {
+      const hay = `${l.ref_no} ${l.to} ${l.cc} ${l.recipient_name} ${l.subject} ${l.trigger_short} ${l.trigger_label}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const quotaBarColor = quotaPct >= 85 ? 'bg-red-500' : quotaPct >= 60 ? 'bg-amber-400' : 'bg-emerald-500';
+  const groupLabels = {
+    PESERTA: 'Aliran Peserta & Finalis (T01–T05)',
+    AWAM: 'Aliran Pengunjung Awam Live (T07)',
+    STAF_JURI: 'Aliran Staf, Juri & Keputusan MC (T08–T12, T15)',
+    PUKAL: 'Hantaran Pukal 1-Klik (T06, T13, T14)'
+  };
+
+  return `
+  <div class="space-y-6">
+    <!-- HEADER & METER KUOTA HARIAN GAS -->
+    <div class="academic-card overflow-hidden">
+      <div class="perak-tristripe"></div>
+      <div class="kalumpang-pattern-dark text-white p-5 sm:p-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider">Dwiformat: HTML Rasmi + Teks Biasa Copy-Paste</span>
+              <span class="px-2.5 py-0.5 rounded-full ${cfg.aktif !== false ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200' : 'bg-red-500/25 border border-red-400/50 text-red-200'} text-[10px] font-extrabold">
+                ${cfg.aktif !== false ? '● SISTEM NOTIFIKASI AKTIF' : '○ SISTEM DIMATIKAN'}
+              </span>
+            </div>
+            <h3 class="font-heading text-xl sm:text-2xl font-extrabold">Pusat Notifikasi &amp; Log E-mel Rasmi</h3>
+            <p class="text-xs sm:text-sm text-slate-300 max-w-2xl">
+              Setiap tindakan rasmi menjana e-mel berformat surat rasmi KPM/JPN Perak beserta pautan klik terus <strong>dan</strong> kotak pautan alternatif <em>Copy-Paste</em> (serta versi Teks Biasa <code class="text-amber-300">multipart/alternative</code>) — sedia 100% untuk <code class="text-amber-300">MailApp.sendEmail()</code> Google Apps Script.
+            </p>
+          </div>
+
+          <div class="bg-white/5 border border-white/15 rounded-2xl p-4 min-w-0 sm:min-w-[270px] space-y-2">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="font-bold text-amber-300">Kuota Harian GAS</span>
+              <span class="font-mono-code font-extrabold text-white">${sentToday} / ${quotaMax.toLocaleString('en-US')}</span>
+            </div>
+            <div class="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
+              <div class="h-full rounded-full ${quotaBarColor} transition-all" style="width:${Math.max(quotaPct, sentToday > 0 ? 3 : 0)}%"></div>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-300">
+              <span>${cfg.akaun_jenis === 'GMAIL_BIASA' ? 'Akaun @gmail.com (100/hari)' : 'Google Workspace / DELIMa (1,500/hari)'}</span>
+              <span class="font-mono-code font-bold ${quotaPct >= 80 ? 'text-red-300' : 'text-emerald-300'}">${quotaPct}%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
+          <div class="rounded-xl bg-white/5 border border-white/10 px-3.5 py-2.5">
+            <div class="text-[10px] font-bold uppercase text-slate-300">Jumlah Log E-mel</div>
+            <div class="font-mono-code text-xl font-extrabold text-white mt-0.5">${logs.length}</div>
+          </div>
+          <div class="rounded-xl bg-white/5 border border-white/10 px-3.5 py-2.5">
+            <div class="text-[10px] font-bold uppercase text-emerald-300">Dihantar Hari Ini</div>
+            <div class="font-mono-code text-xl font-extrabold text-emerald-300 mt-0.5">${sentToday}</div>
+          </div>
+          <div class="rounded-xl bg-white/5 border border-white/10 px-3.5 py-2.5">
+            <div class="text-[10px] font-bold uppercase text-amber-300">Baris Gilir (Digest)</div>
+            <div class="font-mono-code text-xl font-extrabold text-amber-300 mt-0.5">${queuedCount}</div>
+          </div>
+          <div class="rounded-xl bg-white/5 border border-white/10 px-3.5 py-2.5">
+            <div class="text-[10px] font-bold uppercase text-sky-300">Pencetus Aktif</div>
+            <div class="font-mono-code text-xl font-extrabold text-sky-300 mt-0.5">${activeTriggersCount} / ${EMAIL_TRIGGERS_CATALOG.length}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- HANTARAN PUKAL 1-KLIK RASMI (BULK BLAST) -->
+    <div class="academic-card p-5 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#A16207]">Tindakan Hantaran Pukal Rasmi (1-Klik)</span>
+          <h4 class="font-heading font-extrabold text-base text-[#111318]">Edaran e-Sijil, Peringatan H-1 &amp; Ringkasan Berkala</h4>
+        </div>
+        <button type="button" onclick="sendTestSampleEmail()" class="px-3.5 py-2 rounded-xl border border-[#111318] bg-white hover:bg-[#F8F7F4] text-[#111318] text-xs font-extrabold transition flex items-center gap-1.5">
+          <span>✉</span><span>Uji Jana E-mel Contoh</span>
+        </button>
+      </div>
+      <div class="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
+        <button type="button" onclick="sendBulkEsijilPesertaEmails()" class="p-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-left transition space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-lg">🎓</span>
+            <span class="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded bg-emerald-700 text-white">T06 · PUKAL</span>
+          </div>
+          <div class="font-heading font-extrabold text-xs text-emerald-950">e-Sijil Peserta &amp; Finalis</div>
+          <div class="text-[11px] text-emerald-800">Hantar pautan muat turun A4 PDF kepada semua peserta diluluskan (CC Ahli).</div>
+        </button>
+
+        <button type="button" onclick="sendBulkEsijilStafEmails()" class="p-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-left transition space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-lg">🏆</span>
+            <span class="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#111318] text-amber-300">T13 · PUKAL</span>
+          </div>
+          <div class="font-heading font-extrabold text-xs text-amber-950">e-Sijil Juri, Urusetia &amp; Staf</div>
+          <div class="text-[11px] text-amber-900">Hantar e-Sijil penghargaan rasmi kepada semua Panel Juri, Urusetia, Publisiti &amp; Op. LED.</div>
+        </button>
+
+        <button type="button" onclick="sendBulkH1ReminderEmails()" class="p-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-left transition space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-lg">⏰</span>
+            <span class="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded bg-sky-700 text-white">T14 · H-1</span>
+          </div>
+          <div class="font-heading font-extrabold text-xs text-sky-950">Peringatan Rasmi H-1</div>
+          <div class="text-[11px] text-sky-900">Hantar peringatan jadual, lokasi venue &amp; senarai semak kepada pembentang &amp; panel juri.</div>
+        </button>
+
+        <button type="button" onclick="sendKetuaUrusetiaDigestEmail()" class="p-3.5 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-300 text-left transition space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-lg">📋</span>
+            <span class="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded bg-purple-800 text-white">T09 · DIGEST</span>
+          </div>
+          <div class="font-heading font-extrabold text-xs text-purple-950">Ringkasan ke Ketua Urusetia</div>
+          <div class="text-[11px] text-purple-900">Gabungkan pendaftaran MENUNGGU${queuedCount ? ` &amp; ${queuedCount} baris gilir` : ''} ke 1 e-mel ringkas.</div>
+        </button>
+      </div>
+    </div>
+
+    <!-- KOTAK KELUAR & LOG PENGHANTARAN (LOG_EMEL) -->
+    <div class="academic-card p-5 space-y-4">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#A16207]">Kotak Keluar Rasmi · Log_Emel</span>
+          <h4 class="font-heading font-extrabold text-lg text-[#111318]">Rekod E-mel Terjana (${filteredLogs.length}${filteredLogs.length !== logs.length ? ` / ${logs.length}` : ''})</h4>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="exportEmailLogsCsv()" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold transition flex items-center gap-1.5">
+            <span>⬇</span><span>Eksport Log CSV</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="grid sm:grid-cols-12 gap-2.5">
+        <div class="sm:col-span-5">
+          <label for="eml-search" class="sr-only">Cari Log E-mel</label>
+          <input id="eml-search" type="search" value="${esc(ui.emailSearchQuery || '')}"
+            oninput="ui.emailSearchQuery=this.value; updateEmailLogListOnly();"
+            placeholder="Cari e-mel penerima, subjek, nama atau no. rujukan..."
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:border-[#111318]" />
+        </div>
+        <div class="sm:col-span-4">
+          <label for="eml-filter-trig" class="sr-only">Tapis Pencetus</label>
+          <select id="eml-filter-trig" onchange="ui.emailFilterTrigger=this.value; renderCurrentPage();"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-semibold">
+            <option value="ALL" ${ui.emailFilterTrigger === 'ALL' ? 'selected' : ''}>Semua 15 Pencetus E-mel</option>
+            ${EMAIL_TRIGGERS_CATALOG.map(t => `<option value="${t.code}" ${ui.emailFilterTrigger === t.code ? 'selected' : ''}>${t.short} · ${esc(t.label)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="sm:col-span-3">
+          <label for="eml-filter-st" class="sr-only">Tapis Status</label>
+          <select id="eml-filter-st" onchange="ui.emailFilterStatus=this.value; renderCurrentPage();"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-semibold">
+            <option value="ALL" ${ui.emailFilterStatus === 'ALL' ? 'selected' : ''}>Semua Status</option>
+            <option value="DIHANTAR" ${ui.emailFilterStatus === 'DIHANTAR' ? 'selected' : ''}>✔ DIHANTAR</option>
+            <option value="BARIS_GILIR" ${ui.emailFilterStatus === 'BARIS_GILIR' ? 'selected' : ''}>📥 BARIS GILIR</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="email-logs-list-box" class="space-y-2.5">
+        ${renderEmailLogRowsHtml(filteredLogs)}
+      </div>
+    </div>
+
+    ${!readOnlyConfig ? `
+    <!-- TETAPAN PENGIRIM & KAWALAN 15 PENCETUS (SUPER ADMIN SAHAJA) -->
+    <div class="grid lg:grid-cols-12 gap-5">
+      <div class="lg:col-span-5 academic-card p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#A16207]">Tetapan Penghantaran (Fasa 1 GAS)</span>
+            <h4 class="font-heading font-extrabold text-base text-[#111318]">Profil Pengirim &amp; Dasar Kuota</h4>
+          </div>
+          <button type="button" onclick="toggleEmailMasterSwitch()"
+            class="px-3 py-1.5 rounded-lg text-[11px] font-extrabold border transition ${cfg.aktif !== false ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-red-100 text-red-800 border-red-300'}">
+            ${cfg.aktif !== false ? '✔ AKTIF' : '✕ DIMATIKAN'}
+          </button>
+        </div>
+
+        <form onsubmit="saveEmailConfigForm(event)" class="space-y-3 text-xs">
+          <div>
+            <label for="ec-sender-name" class="block font-bold text-slate-700 mb-1">Nama Pengirim Rasmi (Display Name) *</label>
+            <input id="ec-sender-name" type="text" required value="${esc(cfg.sender_name || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-medium" />
+          </div>
+          <div class="grid sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="ec-sender-email" class="block font-bold text-slate-700 mb-1">E-mel Pengirim (DELIMa / GAS) *</label>
+              <input id="ec-sender-email" type="email" required value="${esc(cfg.sender_email || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono-code" />
+            </div>
+            <div>
+              <label for="ec-reply-to" class="block font-bold text-slate-700 mb-1">Alamat Reply-To Rasmi *</label>
+              <input id="ec-reply-to" type="email" required value="${esc(cfg.reply_to || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono-code" />
+            </div>
+          </div>
+          <div>
+            <label for="ec-portal-url" class="block font-bold text-slate-700 mb-1">URL Portal Rasmi (untuk Butang &amp; Pautan Copy-Paste) *</label>
+            <input id="ec-portal-url" type="url" required value="${esc(cfg.portal_base_url || getEmailPortalBaseUrl())}" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono-code" />
+          </div>
+          <div class="grid sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="ec-akaun-jenis" class="block font-bold text-slate-700 mb-1">Jenis Akaun Google Apps Script</label>
+              <select id="ec-akaun-jenis" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold">
+                <option value="DELIMA_WORKSPACE" ${cfg.akaun_jenis !== 'GMAIL_BIASA' ? 'selected' : ''}>Google Workspace / DELIMa (1,500/hari)</option>
+                <option value="GMAIL_BIASA" ${cfg.akaun_jenis === 'GMAIL_BIASA' ? 'selected' : ''}>Akaun @gmail.com Biasa (100/hari)</option>
+              </select>
+            </div>
+            <div>
+              <label for="ec-mod-ku" class="block font-bold text-slate-700 mb-1">Notifikasi Ketua Urusetia (T09)</label>
+              <select id="ec-mod-ku" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold">
+                <option value="SERTA_MERTA" ${cfg.mod_notifikasi_ku !== 'RINGKASAN_BERKALA' ? 'selected' : ''}>Serta-Merta (Setiap Daftar)</option>
+                <option value="RINGKASAN_BERKALA" ${cfg.mod_notifikasi_ku === 'RINGKASAN_BERKALA' ? 'selected' : ''}>Ringkasan Berkala (Digest · Jimat Kuota)</option>
+              </select>
+            </div>
+          </div>
+          <label class="flex items-start gap-2.5 p-3 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] cursor-pointer">
+            <input id="ec-pdf-gas" type="checkbox" ${cfg.lampiran_pdf_gas !== false ? 'checked' : ''} class="w-4 h-4 mt-0.5 accent-[#111318]" />
+            <span>
+              <strong class="text-[#111318]">Sertakan Lampiran PDF Automatik (Fasa 1 GAS)</strong>
+              <span class="block text-[11px] text-slate-600 mt-0.5">Menandakan Slip QR Finalis (T04) dan e-Sijil Rasmi (T06/T13) untuk dilampirkan terus sebagai PDF dalam <code class="font-mono-code">MailApp.sendEmail()</code>.</span>
+            </span>
+          </label>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-xs transition shadow-md">
+            💾 Simpan Tetapan Penghantaran E-mel
+          </button>
+        </form>
+      </div>
+
+      <div class="lg:col-span-7 academic-card p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#A16207]">Kawalan Pencetus Automatik &amp; Pukal</span>
+            <h4 class="font-heading font-extrabold text-base text-[#111318]">Suis ON/OFF 15 Pencetus E-mel Rasmi</h4>
+          </div>
+          <span class="text-[11px] font-mono-code font-bold px-2.5 py-1 rounded-lg bg-[#F8F7F4] border border-[#E5E2DA] text-[#111318]">${activeTriggersCount} / ${EMAIL_TRIGGERS_CATALOG.length} Aktif</span>
+        </div>
+
+        <div class="space-y-4 max-h-[540px] overflow-y-auto pr-1">
+          ${['PESERTA', 'AWAM', 'STAF_JURI', 'PUKAL'].map(grp => `
+            <div class="space-y-2">
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 border-b border-[#E5E2DA] pb-1">${groupLabels[grp]}</div>
+              ${EMAIL_TRIGGERS_CATALOG.filter(t => t.group === grp).map(t => {
+                const isOn = cfg.triggers?.[t.code] !== false;
+                return `
+                <div class="p-3 rounded-xl border ${isOn ? 'bg-white border-[#E5E2DA]' : 'bg-slate-50 border-slate-200 opacity-75'} flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-[#111318] text-amber-300">${t.short}</span>
+                      <span class="font-heading font-bold text-xs text-[#111318]">${esc(t.label)}</span>
+                      <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded ${t.auto ? 'bg-emerald-100 text-emerald-900' : 'bg-sky-100 text-sky-900'}">${t.auto ? 'AUTO' : '1-KLIK'}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-600 mt-0.5">${esc(t.desc)}</div>
+                    <div class="text-[10px] font-semibold text-[#A16207] mt-0.5">Penerima: ${esc(t.penerima)}</div>
+                  </div>
+                  <button type="button" onclick="toggleEmailTrigger('${escJsAttr(t.code)}')"
+                    aria-pressed="${isOn ? 'true' : 'false'}"
+                    class="shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold border transition ${isOn ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'}">
+                    ${isOn ? 'ON' : 'OFF'}
+                  </button>
+                </div>`;
+              }).join('')}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+    ` : `
+    <div class="p-4 rounded-xl bg-[#F8F7F4] border border-[#E5E2DA] text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <strong>Pengirim Aktif:</strong> ${esc(cfg.sender_name)} (<span class="font-mono-code">${esc(cfg.sender_email)}</span>) ·
+        <strong>Mod T09:</strong> ${cfg.mod_notifikasi_ku === 'RINGKASAN_BERKALA' ? 'Ringkasan Berkala (Digest)' : 'Serta-Merta'}
+      </div>
+      <span class="text-[11px] text-slate-500">Tetapan pengirim &amp; suis pencetus diuruskan oleh Super Admin.</span>
+    </div>
+    `}
+  </div>`;
+}
+
+function renderEmailLogRowsHtml(filteredLogs) {
+  if (!filteredLogs.length) {
+    return `
+      <div class="p-8 text-center rounded-xl bg-[#F8F7F4] border border-dashed border-[#D5D0C3] text-xs text-slate-600">
+        Tiada rekod e-mel rasmi sepadan dengan penapis semasa. Cuba daftar peserta, sahkan status, atau klik <strong>Uji Jana E-mel Contoh</strong> di atas.
+      </div>`;
+  }
+  return filteredLogs.map(l => {
+    const isQueue = l.status === 'BARIS_GILIR';
+    return `
+    <div class="p-3.5 sm:p-4 rounded-xl border border-[#E5E2DA] bg-white hover:border-amber-400 transition flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div class="min-w-0 flex-1 space-y-1">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#111318] text-amber-300">${esc(l.trigger_short || l.trigger_code)}</span>
+          <span class="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded bg-[#F8F7F4] border border-[#E5E2DA] text-slate-700">${esc(l.ref_no)}</span>
+          <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${isQueue ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-900 border border-emerald-300'}">
+            ${isQueue ? '📥 BARIS GILIR' : '✔ DIHANTAR'}
+          </span>
+          <span class="text-[11px] text-slate-500 font-mono-code">${esc(l.masa)} · ${esc(l.tarikh_iso || '')}</span>
+          ${l.attachment_note ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200">📎 PDF GAS</span>` : ''}
+        </div>
+        <div class="font-heading font-extrabold text-sm text-[#111318] leading-snug break-words">${esc(l.subject)}</div>
+        <div class="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="break-all"><strong>Kepada:</strong> ${esc(l.recipient_name)} &lt;<span class="font-mono-code text-[#111318]">${esc(l.to)}</span>&gt;</span>
+          ${l.cc ? `<span class="break-all text-[11px] text-slate-500"><strong>CC:</strong> <span class="font-mono-code">${esc(l.cc)}</span></span>` : ''}
+        </div>
+        <div class="text-[11px] text-slate-500 truncate">
+          🔗 Pautan Copy-Paste: <span class="font-mono-code text-slate-700">${esc(l.cta_url)}</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <button type="button" onclick="openEmailPreviewModal('${escJsAttr(l.log_id)}')" class="px-3.5 py-2 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold transition flex items-center gap-1.5 shadow-sm">
+          <span>👁</span><span>Pratonton E-mel</span>
+        </button>
+        <button type="button" onclick="resendEmailLog('${escJsAttr(l.log_id)}')" class="px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold transition flex items-center gap-1">
+          <span>↻</span><span>Hantar Semula</span>
+        </button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function updateEmailLogListOnly() {
+  const box = document.getElementById('email-logs-list-box');
+  if (!box) return;
+  const q = (ui.emailSearchQuery || '').trim().toLowerCase();
+  const filteredLogs = (state.emailLogs || []).filter(l => {
+    if (ui.emailFilterTrigger !== 'ALL' && l.trigger_code !== ui.emailFilterTrigger) return false;
+    if (ui.emailFilterStatus !== 'ALL' && l.status !== ui.emailFilterStatus) return false;
+    if (q) {
+      const hay = `${l.ref_no} ${l.to} ${l.cc} ${l.recipient_name} ${l.subject} ${l.trigger_short} ${l.trigger_label}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  box.innerHTML = renderEmailLogRowsHtml(filteredLogs);
+}
+
+function toggleEmailMasterSwitch() {
+  if (!hasRole('SUPER_ADMIN')) return;
+  state.emailConfig.aktif = state.emailConfig.aktif === false ? true : false;
+  recordAudit('NOTIFIKASI_EMEL', state.emailConfig.aktif ? 'AKTIF_SISTEM_EMEL' : 'MATI_SISTEM_EMEL', `Sistem notifikasi e-mel ditetapkan kepada ${state.emailConfig.aktif ? 'AKTIF' : 'DIMATIKAN'}.`);
+  renderChrome();
+  renderCurrentPage();
+  showToast(`Sistem Notifikasi E-mel kini ${state.emailConfig.aktif ? 'AKTIF' : 'DIMATIKAN'}.`, state.emailConfig.aktif ? 'success' : 'warn');
+}
+
+function toggleEmailTrigger(triggerCode) {
+  if (!hasRole('SUPER_ADMIN')) return;
+  if (!state.emailConfig.triggers) state.emailConfig.triggers = {};
+  const nextVal = state.emailConfig.triggers[triggerCode] === false ? true : false;
+  state.emailConfig.triggers[triggerCode] = nextVal;
+  const meta = getEmailTriggerMeta(triggerCode);
+  recordAudit('NOTIFIKASI_EMEL', 'TOGGLE_PENCETUS', `Pencetus ${meta.short} (${meta.label}) ditetapkan kepada ${nextVal ? 'ON' : 'OFF'}.`);
+  renderChrome();
+  renderCurrentPage();
+  showToast(`Pencetus ${meta.short} kini ${nextVal ? 'DIAKTIFKAN (ON)' : 'DIMATIKAN (OFF)'}.`, nextVal ? 'success' : 'warn');
+}
+
+function saveEmailConfigForm(e) {
+  e.preventDefault();
+  if (!hasRole('SUPER_ADMIN')) return;
+  const akaunJenis = document.getElementById('ec-akaun-jenis').value;
+  state.emailConfig.sender_name = document.getElementById('ec-sender-name').value.trim();
+  state.emailConfig.sender_email = document.getElementById('ec-sender-email').value.trim().toLowerCase();
+  state.emailConfig.reply_to = document.getElementById('ec-reply-to').value.trim().toLowerCase();
+  state.emailConfig.portal_base_url = sanitizeHttpUrl(document.getElementById('ec-portal-url').value.trim()) || getEmailPortalBaseUrl();
+  state.emailConfig.akaun_jenis = akaunJenis;
+  state.emailConfig.kuota_harian = akaunJenis === 'GMAIL_BIASA' ? 100 : 1500;
+  state.emailConfig.mod_notifikasi_ku = document.getElementById('ec-mod-ku').value;
+  state.emailConfig.lampiran_pdf_gas = document.getElementById('ec-pdf-gas').checked;
+  recordAudit('NOTIFIKASI_EMEL', 'SIMPAN_TETAPAN_EMEL', `Tetapan pengirim dikemaskini (${state.emailConfig.sender_email} · Kuota ${state.emailConfig.kuota_harian}/hari · Mod KU: ${state.emailConfig.mod_notifikasi_ku}).`);
+  renderChrome();
+  renderCurrentPage();
+  showToast(`✔ Tetapan penghantaran e-mel rasmi berjaya disimpan (Kuota: ${state.emailConfig.kuota_harian}/hari)!`);
+}
+
+function sendTestSampleEmail() {
+  const user = getSsoUser();
+  const targetEmail = user.email || state.emailConfig?.sender_email || 'admin.kolokium@moe-dl.edu.my';
+  const res = queueOfficialEmail({
+    triggerCode: 'T01_DAFTAR_PESERTA',
+    to: targetEmail,
+    recipientName: user.nama || 'Pentadbir Sistem',
+    subjectCore: `E-mel Ujian Rasmi Dwiformat HTML & Teks Biasa (${state.edisiAktif.edisi_id})`,
+    badgeText: 'UJIAN PENGHANTARAN DWIFORMAT',
+    badgeTone: 'gold',
+    introParagraph: `Ini ialah e-mel ujian rasmi untuk mengesahkan format kepala surat Negeri Perak, pautan boleh klik serta kotak pautan alternatif Copy-Paste (dan versi Teks Biasa bagi klien e-mel tanpa sokongan HTML).`,
+    summaryRows: [
+      { label: 'Program Aktif', value: `${state.edisiAktif.nama_program} (${state.edisiAktif.tahun})` },
+      { label: 'Pengirim Rasmi', value: `${state.emailConfig.sender_name} <${state.emailConfig.sender_email}>` },
+      { label: 'Akaun & Kuota GAS', value: `${state.emailConfig.akaun_jenis === 'GMAIL_BIASA' ? 'Gmail Biasa' : 'Google Workspace / DELIMa'} (${state.emailConfig.kuota_harian}/hari)` },
+      { label: 'Format Penghantaran', value: 'multipart/alternative (HTML Rasmi + Teks Biasa Fallback)' }
+    ],
+    highlightTitle: 'Sedia Migrasi Fasa 1 Google Apps Script',
+    highlightNote: 'Buka tab "Kod Siap GAS (MailApp.sendEmail)" di dalam tetingkap Pratonton untuk menyalin terus skrip penghantaran rasmi.',
+    highlightTone: 'emerald',
+    ctaLabel: 'Buka Portal Rasmi Kolokium',
+    ctaUrl: buildPortalDeepLink('tab=utama'),
+    refNo: `UJI-${getEditionShortPrefix()}-${String(Date.now()).slice(-4)}`,
+    silent: true
+  });
+  renderChrome();
+  renderCurrentPage();
+  if (res.sent) {
+    openEmailPreviewModal(res.log.log_id);
+    showToast('✉ E-mel ujian rasmi dijana — pratonton dwiformat dibuka!');
+  } else {
+    showToast('⚠ Sistem notifikasi atau pencetus T01 sedang dimatikan. Aktifkan dahulu untuk menjana e-mel ujian.', 'warn');
+  }
+}
+
+function openEmailPreviewModal(logId, tab = 'html') {
+  const log = (state.emailLogs || []).find(l => l.log_id === logId);
+  if (!log) {
+    showToast('Rekod e-mel tidak ditemui.', 'warn');
+    return;
+  }
+  ui.emailPreviewId = log.log_id;
+  ui.emailPreviewTab = tab;
+  renderEmailPreviewModalBody();
+}
+
+function renderEmailPreviewModalBody() {
+  const log = (state.emailLogs || []).find(l => l.log_id === ui.emailPreviewId);
+  if (!log) return;
+  const cfg = state.emailConfig || {};
+  const tab = ui.emailPreviewTab || 'html';
+  const gasCode = buildGasMailAppSnippet(log);
+
+  openModal(`
+    <div class="perak-tristripe shrink-0"></div>
+    <div class="kalumpang-pattern-dark text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
+          <span class="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-400 text-[#111318]">${esc(log.trigger_short || log.trigger_code)}</span>
+          <span class="font-mono-code text-[10px] text-amber-300">${esc(log.ref_no)}</span>
+          <span class="text-[10px] text-slate-300">· ${esc(log.masa)}</span>
+        </div>
+        <h3 class="font-heading font-extrabold text-sm sm:text-base truncate">${esc(log.subject)}</h3>
+      </div>
+      <button type="button" onclick="closeModal()" aria-label="Tutup pratonton e-mel" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 shrink-0">✕</button>
+    </div>
+
+    <!-- METADATA SAMPUL E-MEL -->
+    <div class="bg-[#F8F7F4] border-b border-[#E5E2DA] px-5 py-3 text-xs space-y-1 shrink-0">
+      <div class="grid sm:grid-cols-2 gap-x-4 gap-y-1">
+        <div class="truncate"><strong>Daripada:</strong> ${esc(cfg.sender_name || 'Urusetia Induk')} &lt;<span class="font-mono-code">${esc(cfg.sender_email || '')}</span>&gt;</div>
+        <div class="truncate"><strong>Reply-To:</strong> <span class="font-mono-code">${esc(cfg.reply_to || cfg.sender_email || '')}</span></div>
+        <div class="break-all"><strong>Kepada (To):</strong> <span class="font-mono-code text-[#111318] font-bold">${esc(log.to)}</span></div>
+        <div class="break-all"><strong>CC:</strong> <span class="font-mono-code">${log.cc ? esc(log.cc) : '—'}</span></div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <div class="inline-flex flex-wrap rounded-xl bg-white p-1 border border-[#E5E2DA] gap-1">
+          <button type="button" onclick="ui.emailPreviewTab='html'; renderEmailPreviewModalBody();" class="px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition ${tab === 'html' ? 'bg-[#111318] text-amber-300' : 'text-slate-600 hover:bg-slate-50'}">
+            🎨 Paparan HTML Rasmi
+          </button>
+          <button type="button" onclick="ui.emailPreviewTab='text'; renderEmailPreviewModalBody();" class="px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition ${tab === 'text' ? 'bg-[#111318] text-amber-300' : 'text-slate-600 hover:bg-slate-50'}">
+            📝 Teks Biasa (Plain Text &amp; Copy-Paste)
+          </button>
+          <button type="button" onclick="ui.emailPreviewTab='gas'; renderEmailPreviewModalBody();" class="px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition ${tab === 'gas' ? 'bg-[#111318] text-amber-300' : 'text-slate-600 hover:bg-slate-50'}">
+            ⚙ Kod GAS MailApp
+          </button>
+        </div>
+        <button type="button" onclick="copyEmailPreviewContent('url')" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-[11px] font-extrabold transition">
+          🔗 Salin Pautan Rasmi
+        </button>
+      </div>
+    </div>
+
+    <!-- KANDUNGAN PRATONTON -->
+    <div class="p-4 sm:p-5 overflow-y-auto flex-1 bg-white">
+      ${tab === 'html' ? `
+        <div class="mb-2.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+          <span><strong>✔ Mod HTML Rasmi:</strong> Mengandungi kepala surat Perak, jadual ringkasan, butang CTA <strong>dan</strong> kotak pautan alternatif salin-tampal di bawah butang.</span>
+          ${log.attachment_note ? `<span class="font-mono-code text-[10px] px-2 py-0.5 rounded bg-sky-100 text-sky-900">📎 ${esc(log.attachment_note)}</span>` : ''}
+        </div>
+        <iframe title="Pratonton E-mel HTML Rasmi" sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc="${esc(log.html_body)}" class="w-full h-[460px] sm:h-[520px] rounded-xl border border-[#E5E2DA] bg-[#F3F1EB]"></iframe>
+      ` : tab === 'text' ? `
+        <div class="space-y-3">
+          <div class="px-3.5 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 flex flex-wrap items-center justify-between gap-2">
+            <span><strong>📝 Fallback Teks Biasa (Plain Text):</strong> Dipaparkan automatik sekiranya klien e-mel penerima tidak menyokong HTML. Pautan rasmi diletakkan sebaris penuh supaya mudah disalin (copy &amp; paste).</span>
+            <button type="button" onclick="copyEmailPreviewContent('text')" class="px-3 py-1.5 rounded-lg bg-[#111318] text-amber-300 text-[11px] font-extrabold shrink-0">📋 Salin Teks Biasa</button>
+          </div>
+          <pre class="p-4 rounded-xl bg-[#0F172A] text-slate-100 font-mono-code text-[11.5px] leading-relaxed overflow-x-auto whitespace-pre-wrap break-words border border-slate-700">${esc(log.text_body)}</pre>
+        </div>
+      ` : `
+        <div class="space-y-3">
+          <div class="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+            <span><strong>⚙ Sedia Fasa 1 Google Apps Script:</strong> Menggunakan <code class="font-mono-code">MailApp.sendEmail()</code> dengan semakan kuota harian + dwiformat <code class="font-mono-code">body</code> &amp; <code class="font-mono-code">htmlBody</code>.</span>
+            <button type="button" onclick="copyEmailPreviewContent('gas')" class="px-3 py-1.5 rounded-lg bg-[#111318] text-amber-300 text-[11px] font-extrabold shrink-0">📋 Salin Kod GAS</button>
+          </div>
+          <pre class="p-4 rounded-xl bg-[#0F172A] text-emerald-200 font-mono-code text-[11px] leading-relaxed overflow-x-auto whitespace-pre-wrap break-words border border-slate-700">${esc(gasCode)}</pre>
+        </div>
+      `}
+    </div>
+
+    <!-- FOOTER MODAL -->
+    <div class="px-5 py-3 bg-[#F8F7F4] border-t border-[#E5E2DA] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div class="text-[11px] text-slate-600">${esc(log.status_note || '')}</div>
+      <div class="flex items-center gap-2">
+        ${hasRole('SUPER_ADMIN', 'KETUA_URUSETIA') ? `
+          <button type="button" onclick="resendEmailLog('${escJsAttr(log.log_id)}')" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800">
+            ↻ Hantar Semula
+          </button>` : ''}
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold">
+          Tutup
+        </button>
+      </div>
+    </div>
+  `, 'max-w-4xl', true);
+}
+
+function copyEmailPreviewContent(kind) {
+  const log = (state.emailLogs || []).find(l => l.log_id === ui.emailPreviewId);
+  if (!log) return;
+  let txt = log.cta_url || '';
+  let label = 'Pautan rasmi';
+  if (kind === 'text') { txt = log.text_body || ''; label = 'Versi Teks Biasa (Plain Text)'; }
+  else if (kind === 'gas') { txt = buildGasMailAppSnippet(log); label = 'Kod Google Apps Script (MailApp)'; }
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(txt).catch(() => {});
+  }
+  showToast(`📋 ${label} berjaya disalin ke papan keratan!`);
 }
 
 function evaluatePreFlightChecklist() {
@@ -11958,6 +13832,33 @@ function handleSaveJuryPanel(e) {
 
   state.panelJuriVenue[scopeKey] = savedPanel;
   recordAudit('SUPER_ADMIN', 'LANTIK_PANEL_JURI_VENUE', `Melantik ${savedPanel.length} juri bagi ${pusingan} · ${venueId}.`);
+  const venueObj = getVenue(venueId);
+  savedPanel.forEach((j, idx) => {
+    if (!j.email) return;
+    queueOfficialEmail({
+      triggerCode: 'T08_LANTIKAN_STAF',
+      to: j.email,
+      recipientName: j.nama,
+      subjectCore: `Lantikan Rasmi ${j.gelaran} (${pusingan === 'AKHIR' ? 'Pusingan Akhir' : 'Pusingan Awal'})`,
+      badgeText: 'LANTIKAN PANEL JURI & AKSES SSO',
+      badgeTone: 'gold',
+      introParagraph: `Sukacita dimaklumkan bahawa Tuan/Puan telah dilantik sebagai ${j.gelaran} bagi ${pusingan === 'AKHIR' ? 'Pusingan Akhir (Finalis)' : 'Pusingan Awal'} ${state.edisiAktif.nama_program} (${state.edisiAktif.tahun}).`,
+      summaryRows: [
+        { label: 'Nama Panel', value: j.nama },
+        { label: 'Gelaran / Peranan', value: j.gelaran },
+        { label: 'Peringkat Penjurian', value: pusingan === 'AKHIR' ? 'Pusingan Akhir (Finalis)' : 'Pusingan Awal' },
+        { label: 'Venue Jagaan', value: venueObj ? `${venueObj.kod} — ${venueObj.nama}` : venueId },
+        { label: 'E-mel Google SSO', value: j.email }
+      ],
+      highlightTitle: 'Ruang Kerja Khas Panel Juri',
+      highlightNote: 'Log masuk menggunakan akaun Google SSO di atas untuk mengakses borang pemarkahan (termasuk mod luar talian auto-sync).',
+      highlightTone: 'amber',
+      ctaLabel: 'Log Masuk Portal Penjurian (SSO)',
+      ctaUrl: buildPortalDeepLink('tab=utama'),
+      refNo: `JRI-${venueId}-${idx + 1}`,
+      silent: idx > 0
+    });
+  });
   renderChrome();
   renderCurrentPage();
   showToast(`Panel ${savedPanel.length} juri bagi ${pusingan === 'AKHIR' ? 'Pusingan Akhir (Finalis)' : 'Pusingan Awal'} · ${venueId} berjaya disimpan & diaktifkan!`);
@@ -11993,6 +13894,13 @@ function handleAdminRegisterSimple(e, roleCode) {
   });
 
   recordAudit('SUPER_ADMIN', `DAFTAR_${roleCode}`, `Mendaftar ${nama} (${email}) sebagai ${metaLabel}${assignedVenues.length ? ' · ' + assignedVenues.join(',') : ''}.`);
+  notifyEmailStaffAppointed({
+    nama,
+    email,
+    roleLabel: metaLabel,
+    skopDetail: assignedVenues.length ? `Venue Jagaan: ${assignedVenues.join(', ')}` : (organisasi || 'Peringkat Program'),
+    venueList: assignedVenues
+  });
   renderChrome();
   renderCurrentPage();
   showToast(`${nama} berjaya didaftarkan sebagai ${metaLabel}! Klik "Uji Login" untuk cuba paparannya.`);
@@ -13593,6 +15501,7 @@ const SELECTIVE_RESET_GROUPS = [
     badge: 'bg-red-100 text-red-800 border-red-300',
     items: [
       { key: 'repositari', label: 'Repositari Lintas Tahun', desc: 'Kosongkan atau tetapkan semula indeks bahan repositori arkib lintas tahun.' },
+      { key: 'email_logs', label: 'Log & Baris Gilir E-mel Rasmi (Log_Emel)', desc: 'Kosongkan semua rekod kotak keluar e-mel simulasi (konfigurasi pencetus & alamat pengirim kekal).' },
       { key: 'audit_logs', label: 'Log Audit Sistem', desc: 'Bersihkan rekod log audit terdahulu (mencatat 1 rekod baharu tindakan reset ini).' }
     ]
   }
@@ -13611,6 +15520,7 @@ function getSelectiveResetMetricBadge(key) {
     case 'venue_kategori_rubrik': return `${st.venues} venue · ${st.kategori} kat.`;
     case 'pegawai': return `${st.pegawai} pegawai`;
     case 'repositari': return `${st.repositari} bahan`;
+    case 'email_logs': return `${(state.emailLogs || []).length} e-mel`;
     case 'audit_logs': return `${st.audit} log`;
     default: return '';
   }
@@ -13929,6 +15839,13 @@ function executeSelectiveReset(e) {
   if (keys.includes('repositari')) {
     state.repositari = mode === 'FACTORY' ? deepClone(factory.repositari) : [];
     doneLabels.push('Repositari Lintas Tahun');
+  }
+
+  if (keys.includes('email_logs')) {
+    state.emailLogs = [];
+    state._emailDemoSeeded = mode !== 'FACTORY';
+    if (mode === 'FACTORY') seedDemoEmailLogsIfNeeded();
+    doneLabels.push('Log & Baris Gilir E-mel Rasmi');
   }
 
   if (keys.includes('audit_logs')) {

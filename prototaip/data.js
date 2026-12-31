@@ -1390,6 +1390,39 @@ const INITIAL_STATE = {
   // Arkib_Edisi (Snapshot tahunan yang dijana semasa Generate New Year Event)
   arkibEdisi: [],
 
+  // Konfigurasi_Emel (Pusat Notifikasi E-mel Rasmi — Sedia GAS MailApp.sendEmail)
+  emailConfig: {
+    aktif: true,
+    sender_name: 'Urusetia Induk Kolokium Perak (SSTP JPN Perak)',
+    sender_email: 'urusetia.kolokium@moe-dl.edu.my',
+    reply_to: 'urusetia.kolokium@moe-dl.edu.my',
+    akaun_jenis: 'DELIMA_WORKSPACE', // 'DELIMA_WORKSPACE' (1500/hari) | 'GMAIL_BIASA' (100/hari)
+    kuota_harian: 1500,
+    mod_notifikasi_ku: 'SERTA_MERTA', // 'SERTA_MERTA' | 'RINGKASAN_BERKALA'
+    lampiran_pdf_gas: true,
+    portal_base_url: 'https://cikguikdotcom.github.io/sistem-pengurusan-program-kolokium/',
+    triggers: {
+      T01_DAFTAR_PESERTA: true,
+      T02_STATUS_SEMAKAN: true,
+      T03_PESERTA_EDIT: true,
+      T04_FINALIS_SAH: true,
+      T05_HADIR_KAUNTER: true,
+      T06_ESIJIL_PESERTA: true,
+      T07_HADIR_AWAM_RESIT: true,
+      T08_LANTIKAN_STAF: true,
+      T09_TINDAKAN_KU: true,
+      T10_TINDAKAN_KJ: true,
+      T11_SERAHAN_MC: true,
+      T12_MAKLUM_JURI_FINALIS: true,
+      T13_ESIJIL_STAF: true,
+      T14_PERINGATAN_H1: true,
+      T15_PUBLISITI_ADMIN: true
+    }
+  },
+
+  // Log_Emel (Kotak Keluar & Audit Penghantaran E-mel Rasmi — Dijana Automatik / Pra-Isi)
+  emailLogs: [],
+
   // Audit_Log (Rekod Tindakan Sensitif Sistem)
   auditLogs: [
     {
