@@ -75,8 +75,9 @@ const ui = {
   stageTimers: {}, // { V6: { mode: 'BENTANG'|'QA', totalSec: 600, remainingSec: 600, running: false } }
   adminPreFlightOpen: true,
 
-  // Modul 3: Live Kolokium (YouTube Live Unlisted + Popup Kehadiran Satu Malaysia)
+  // Modul 3: Live Kolokium (YouTube Live Unlisted Embed + Popup Kehadiran Satu Malaysia)
   liveFocusedVenueId: null,
+  liveFocusedMuted: false,
   liveMobileSelectedVenueId: 'V6',
   checkedInVenues: {}, // { V6: true, ... }
   visitorProfile: {
@@ -422,11 +423,43 @@ function calcFinalScore(p) {
   return (avgAwal * wA) + (avgAkhir * wF);
 }
 
+function isRealYoutubeId(id) {
+  return /^[A-Za-z0-9_-]{11}$/.test(String(id || '').trim());
+}
+
 function extractYoutubeId(raw) {
   const s = (raw || '').trim();
   if (!s) return '';
-  const m = s.match(/(?:youtube\.com\/(?:live\/|watch\?v=|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{5,})/);
-  return m ? m[1] : s.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+  const m = s.match(/(?:youtube\.com\/(?:live\/|embed\/|shorts\/|watch\?(?:.*&)?v=)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  if (m) return m[1];
+  const rawClean = s.replace(/[^A-Za-z0-9_-]/g, '');
+  if (rawClean.length === 11) return rawClean;
+  const fallbackMatch = s.match(/(?:youtube\.com\/(?:live\/|watch\?v=|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{5,})/);
+  return fallbackMatch ? fallbackMatch[1] : rawClean.slice(0, 32);
+}
+
+function buildYoutubeEmbedUrl(videoId, opts = {}) {
+  const { autoplay = true, muted = true, controls = false, loop = true } = opts;
+  const params = new URLSearchParams({
+    autoplay: autoplay ? '1' : '0',
+    mute: muted ? '1' : '0',
+    playsinline: '1',
+    rel: '0',
+    modestbranding: '1',
+    iv_load_policy: '3',
+    controls: controls ? '1' : '0',
+    fs: controls ? '1' : '0',
+    disablekb: controls ? '0' : '1'
+  });
+  if (loop && !controls) {
+    params.set('loop', '1');
+    params.set('playlist', videoId);
+  }
+  return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${params.toString()}`;
+}
+
+function getYoutubeThumbUrl(videoId) {
+  return isRealYoutubeId(videoId) ? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg` : '';
 }
 
 function formatNowTime() {
@@ -467,6 +500,25 @@ function ensureStateDefaults(target) {
   if (!target.panelJuriVenue || typeof target.panelJuriVenue !== 'object') target.panelJuriVenue = {};
   if (!Array.isArray(target.kategori)) target.kategori = [];
   if (!Array.isArray(target.venues)) target.venues = [];
+  target.venues.forEach(v => {
+    if (!isRealYoutubeId(v.youtube_live_id)) {
+      const fb = fallback.venues.find(x => x.venue_id === v.venue_id);
+      if (fb) {
+        v.youtube_live_url = fb.youtube_live_url;
+        v.youtube_live_id = fb.youtube_live_id;
+        v.youtube_sample_title = fb.youtube_sample_title || '';
+        v.youtube_sample_channel = fb.youtube_sample_channel || '';
+        if (fb.kod_finalis_hari_ini && !v.kod_finalis_hari_ini) v.kod_finalis_hari_ini = fb.kod_finalis_hari_ini;
+        if (v.venue_id === 'V3' && v.status_venue === 'REHAT' && !v.peserta_semasa_id) {
+          v.status_venue = fb.status_venue;
+          v.status_pembentangan = fb.status_pembentangan;
+          v.peserta_semasa_id = fb.peserta_semasa_id;
+          v.peserta_seterusnya_id = fb.peserta_seterusnya_id;
+          v.aturcara = fb.aturcara;
+        }
+      }
+    }
+  });
   if (!Array.isArray(target.peserta)) target.peserta = [];
   if (!target.rubrik || typeof target.rubrik !== 'object') target.rubrik = fallback.rubrik;
   if (!Array.isArray(target.kehadiranVenue)) target.kehadiranVenue = [];
@@ -6947,21 +6999,22 @@ function promoteTopKToFinal(katId) {
 function renderLiveKolokium() {
   const focusedVenue = ui.liveFocusedVenueId ? getVenue(ui.liveFocusedVenueId) : null;
   const focusedPeserta = focusedVenue && focusedVenue.peserta_semasa_id ? getPeserta(focusedVenue.peserta_semasa_id) : null;
+  const focusedHasRealYt = focusedVenue && focusedVenue.status_venue === 'LIVE' && isRealYoutubeId(focusedVenue.youtube_live_id);
 
   return `
-  <div class="space-y-6 view-enter">
+  <div class="space-y-5 sm:space-y-6 view-enter">
     <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
       <div>
         <div class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-red-600">
           <span class="live-dot"></span>
-          <span>Siaran Langsung YouTube Live (Unlisted) · Semua 6 Venue Serentak</span>
+          <span>Siaran Langsung YouTube Live Embed (Dalam Portal) · Semua 6 Venue Serentak</span>
         </div>
         <h2 class="font-heading text-2xl sm:text-3xl font-extrabold text-[#111318] mt-1">Live Kolokium</h2>
-        <p class="text-sm text-slate-600 mt-1">Semua paparan video dimainkan secara <strong>senyap (visual sahaja)</strong>. Klik mana-mana venue untuk <strong>daftar kehadiran ringkas</strong>, besarkan skrin, dan aktifkan bunyi venue tersebut sahaja.</p>
+        <p class="text-sm text-slate-600 mt-1">Semua paparan dimainkan terus di dalam sistem secara <strong>senyap (visual sahaja)</strong> tanpa keluar ke YouTube. Klik mana-mana venue untuk <strong>daftar kehadiran ringkas</strong> dan aktifkan bunyi venue tersebut.</p>
       </div>
       <div class="flex flex-wrap gap-2">
         ${focusedVenue ? `
-          <button onclick="ui.liveFocusedVenueId=null; renderCurrentPage(); showToast('Semua venue disenyapkan kembali (Mod Grid 6 Skrin).');" class="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-[#111318] flex items-center gap-1.5">
+          <button onclick="ui.liveFocusedVenueId=null; ui.liveFocusedMuted=false; renderCurrentPage(); showToast('Semua venue disenyapkan kembali (Mod Grid 6 Skrin).');" class="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-bold text-[#111318] flex items-center gap-1.5">
             <i data-lucide="volume-x" class="w-4 h-4"></i>
             <span>Senyapkan Semua (Grid Penuh)</span>
           </button>
@@ -6978,65 +7031,117 @@ function renderLiveKolokium() {
       </div>
     </div>
 
-    <!-- PENTAS FOKUS UTAMA (SELEPAS DAFTAR KEHADIRAN POPUP) -->
+    <!-- PIL PENUKAR VENUE MOBILE (< md · KEKAL DI ATAS UNTUK TUKAR VENUE 1-TAP) -->
+    ${(() => {
+      const activeMobId = ui.liveFocusedVenueId || ui.liveMobileSelectedVenueId || state.venues[0]?.venue_id;
+      const mv = getVenue(activeMobId) || state.venues[0];
+      if (!mv) return '';
+      return `
+      <div class="md:hidden flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+        ${state.venues.map(v => {
+          const active = v.venue_id === mv.venue_id;
+          const live = v.status_venue === 'LIVE';
+          const isFoc = ui.liveFocusedVenueId === v.venue_id;
+          return `
+            <button type="button" onclick="${focusedVenue ? `requestEnterVenue('${v.venue_id}')` : `ui.liveMobileSelectedVenueId='${v.venue_id}'; renderCurrentPage();`}"
+              class="px-3 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap border-2 transition flex items-center gap-1.5 shrink-0 ${active ? 'bg-[#111318] text-amber-300 border-amber-400 shadow' : 'bg-white text-slate-700 border-[#E5E2DA]'}">
+              ${isFoc ? '<span>🔊</span>' : (live ? '<span class="live-dot"></span>' : '<span>⏸</span>')}
+              <span>${v.isDewanBesar ? '★ ' : ''}${esc(v.kod)}</span>
+            </button>`;
+        }).join('')}
+      </div>`;
+    })()}
+
+    <!-- PENTAS FOKUS UTAMA INLINE EMBED (DESKTOP & MOBILE · SELEPAS DAFTAR KEHADIRAN) -->
     ${focusedVenue ? `
-      <section class="kalumpang-pattern-dark rounded-2xl overflow-hidden border-2 border-amber-400 shadow-2xl">
+      <section id="live-focused-stage" class="kalumpang-pattern-dark rounded-2xl overflow-hidden border-2 border-amber-400 shadow-2xl">
         <div class="perak-tristripe"></div>
         <div class="grid lg:grid-cols-12">
-          <div class="lg:col-span-8 video-stage-sim min-h-[290px] sm:min-h-[400px] p-5 flex flex-col justify-between relative">
-            <div class="flex flex-wrap items-center justify-between gap-2 relative z-10">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="px-2.5 py-1 rounded-md bg-red-600 text-white text-xs font-bold flex items-center gap-1.5">
-                  <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span> YOUTUBE LIVE (UNLISTED)
+          <div class="lg:col-span-8 bg-[#0B0E14] flex flex-col">
+            <!-- Bar Status Atas Pemain Inline -->
+            <div class="px-3.5 sm:px-5 py-2.5 bg-[#121621] border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <span class="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-red-600 text-white text-[11px] font-bold flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span> LIVE EMBED
                 </span>
-                <span class="px-3 py-1 rounded-md bg-black/75 border border-amber-400/50 text-amber-300 text-xs font-bold flex items-center gap-2">
-                  <span class="eq-bars"><span></span><span></span><span></span><span></span></span>
-                  <span>BUNYI AKTIF · ${esc(focusedVenue.kod)}</span>
+                <span class="px-2.5 py-0.5 sm:py-1 rounded-md bg-black/75 border border-amber-400/50 text-amber-300 text-[11px] font-bold flex items-center gap-1.5">
+                  ${ui.liveFocusedMuted ? '<span>🔇 SENYAP</span>' : `<span class="eq-bars"><span></span><span></span><span></span><span></span></span><span>BUNYI AKTIF · ${esc(focusedVenue.kod)}</span>`}
                 </span>
-                <span class="px-2.5 py-1 rounded-md bg-emerald-600/25 border border-emerald-400/50 text-emerald-300 text-[11px] font-bold">
+                <span class="hidden sm:inline-flex px-2.5 py-1 rounded-md bg-emerald-600/25 border border-emerald-400/50 text-emerald-300 text-[11px] font-bold">
                   ✔ Kehadiran Direkodkan
                 </span>
               </div>
-              <span class="px-2.5 py-1 rounded-md bg-black/60 text-slate-200 text-xs font-mono-code">👁 ${focusedVenue.penonton} penonton</span>
+              <div class="flex items-center gap-1.5">
+                <span class="px-2 py-1 rounded-md bg-black/60 text-slate-200 text-[11px] font-mono-code">👁 ${focusedVenue.penonton}</span>
+                <button type="button" onclick="ui.liveFocusedMuted=!ui.liveFocusedMuted; renderCurrentPage();" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 text-[11px] font-bold transition">
+                  ${ui.liveFocusedMuted ? '🔊 Bunyi' : '🔇 Senyap'}
+                </button>
+                <button type="button" onclick="ui.liveFocusedVenueId=null; ui.liveFocusedMuted=false; renderCurrentPage();" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-red-600 text-white text-[11px] font-bold transition">✕ Tutup</button>
+              </div>
             </div>
 
-            <!-- Simulasi Pemain YouTube Live Unlisted + Foto & Info Pembentang -->
-            <div class="my-4 mx-auto max-w-xl w-full rounded-xl bg-white/95 text-[#111318] p-5 shadow-2xl border-l-4 border-amber-400 relative z-10">
-              <div class="flex items-center justify-between text-[10px] font-bold uppercase text-[#A16207] mb-2">
-                <span class="flex items-center gap-1.5">${KALUMPANG_SVG(14, '#A16207')} Siaran YouTube Live · ${esc(focusedVenue.lokasi)}</span>
-                <span class="font-mono-code">${focusedPeserta ? esc(focusedPeserta.peserta_id) : 'REHAT'}</span>
-              </div>
-              <div class="flex items-start gap-3.5">
-                ${focusedPeserta ? getAvatarHtml(focusedPeserta, 'w-14 h-14') : ''}
-                <div>
-                  <h3 class="font-heading font-extrabold text-base sm:text-lg leading-snug text-[#111318]">
+            <!-- PEMAIN YOUTUBE INLINE SEBENAR (16:9 · KEKAL DALAM SISTEM · PLAYSINLINE=1) -->
+            <div class="relative w-full aspect-video bg-black overflow-hidden">
+              ${focusedHasRealYt ? `
+                <iframe
+                  id="live-focused-iframe"
+                  class="absolute inset-0 w-full h-full border-0"
+                  src="${buildYoutubeEmbedUrl(focusedVenue.youtube_live_id, { autoplay: true, muted: ui.liveFocusedMuted, controls: true, loop: false })}"
+                  title="Siaran Langsung ${esc(focusedVenue.nama)}"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerpolicy="strict-origin-when-cross-origin"
+                  allowfullscreen></iframe>
+              ` : `
+                <div class="video-stage-sim absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-white space-y-2">
+                  <div class="text-3xl">⏸</div>
+                  <div class="font-heading font-extrabold text-base">Sesi Rehat / Menunggu Siaran YouTube Live</div>
+                  <p class="text-xs text-slate-300 max-w-md">Urusetia Venue akan mengaktifkan siaran langsung sebaik slot pembentangan bermula.</p>
+                </div>
+              `}
+            </div>
+
+            <!-- Jalur Info Pembentang Semasa Di Bawah Pemain (Tidak Menghalang Video!) -->
+            <div class="p-3.5 sm:p-4 bg-[#121621] border-t border-white/10 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-start gap-3 min-w-0">
+                ${focusedPeserta ? getAvatarHtml(focusedPeserta, 'w-11 h-11 sm:w-12 sm:h-12 shrink-0') : ''}
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-amber-300">
+                    <span>${esc(focusedVenue.kod)} · ${esc(focusedVenue.lokasi)}</span>
+                    ${renderStageTimerBadgeHtml(focusedVenue.venue_id, true)}
+                  </div>
+                  <h3 class="font-heading font-extrabold text-sm sm:text-base leading-snug text-white mt-0.5">
                     ${focusedPeserta ? esc(focusedPeserta.tajuk) : 'Sesi Rehat / Pertukaran Pembentang'}
                   </h3>
-                  <p class="text-xs text-slate-600 mt-1.5">${focusedPeserta ? esc(focusedPeserta.butiran_led) : 'Siaran akan bersambung sebentar lagi.'}</p>
-                  <div class="mt-2.5 pt-2 border-t border-slate-200 text-[11px] font-bold text-slate-800">
+                  <div class="text-xs text-slate-300 mt-0.5">
                     🎙️ ${focusedPeserta ? `${esc(focusedPeserta.nama_ketua)} · ${esc(focusedPeserta.organisasi)}` : 'Urusetia Venue'}
                   </div>
+                  ${focusedVenue.youtube_sample_title ? `
+                    <div class="text-[11px] text-amber-200/80 mt-1">
+                      📺 Sampel Video Embed: <span class="font-semibold">${esc(focusedVenue.youtube_sample_title)}</span> (${esc(focusedVenue.youtube_sample_channel || 'YouTube')})
+                    </div>
+                  ` : ''}
                 </div>
               </div>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-2 relative z-10">
-              <span class="text-[11px] text-slate-300 font-mono-code">Sumber: ${esc(focusedVenue.youtube_live_url || 'YouTube Live Unlisted')}</span>
-              <button onclick="ui.liveFocusedVenueId=null; renderCurrentPage();" class="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold">✕ Tutup Fokus &amp; Senyapkan</button>
+              <button type="button" onclick="copyVenueDeepLink('${focusedVenue.venue_id}')" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-amber-400 hover:text-[#111318] text-amber-300 text-xs font-extrabold transition shrink-0 self-start sm:self-center">
+                🔗 Kongsi QR Venue
+              </button>
             </div>
           </div>
 
           <!-- Panel Sisi: Aturcara Semasa Venue (Dikemaskini oleh Urusetia Venue) -->
-          <div class="lg:col-span-4 p-5 bg-[#121621] text-white flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-white/10 space-y-4">
+          <div class="lg:col-span-4 p-4 sm:p-5 bg-[#121621] text-white flex flex-col justify-between border-t lg:border-t-0 lg:border-l border-white/10 space-y-4">
             <div class="space-y-3">
-              <div>
-                <span class="text-[11px] font-mono-code font-bold text-amber-300">${esc(focusedVenue.kod)} · ${esc(focusedVenue.lokasi)}</span>
-                <h3 class="font-heading font-extrabold text-lg text-white">${esc(focusedVenue.kategori_nama)}</h3>
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <span class="text-[11px] font-mono-code font-bold text-amber-300">${esc(focusedVenue.kod)} · ${esc(focusedVenue.lokasi)}</span>
+                  <h3 class="font-heading font-extrabold text-base sm:text-lg text-white">${esc(focusedVenue.kategori_nama)}</h3>
+                </div>
+                <span class="sm:hidden px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold">✔ Hadir</span>
               </div>
 
               <div class="space-y-2">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Aturcara Semasa Venue</div>
-                <div class="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                <div class="space-y-1.5 max-h-60 overflow-y-auto pr-1">
                   ${(focusedVenue.aturcara || []).map(a => `
                     <div class="p-2.5 rounded-lg text-xs border ${a.status === 'SEMASA' ? 'bg-amber-400/15 border-amber-400/60 text-white' : a.status === 'SELESAI' ? 'bg-white/5 border-white/10 text-slate-400 line-through' : 'bg-white/5 border-white/10 text-slate-300'}">
                       <div class="flex items-center justify-between gap-2 font-mono-code text-[10px]">
@@ -7058,114 +7163,144 @@ function renderLiveKolokium() {
       </section>
     ` : ''}
 
-    <!-- MOD MOBILE KHAS (< md): PIL PENUKAR VENUE + 1 PEMAIN UTAMA BESAR -->
+    <!-- MOD MOBILE KHAS (< md · SEBELUM MASUK FOKUS): 1 PEMAIN PRATONTON EMBED 16:9 SENYAP -->
     ${(() => {
-      const activeMobId = ui.liveFocusedVenueId || ui.liveMobileSelectedVenueId || state.venues[0]?.venue_id;
+      if (focusedVenue) return '';
+      const activeMobId = ui.liveMobileSelectedVenueId || state.venues[0]?.venue_id;
       const mv = getVenue(activeMobId) || state.venues[0];
       if (!mv) return '';
       const mp = mv.peserta_semasa_id ? getPeserta(mv.peserta_semasa_id) : null;
       const mChecked = Boolean(ui.checkedInVenues[mv.venue_id]);
       const mIsLive = mv.status_venue === 'LIVE' && Boolean(mv.youtube_live_id);
+      const mHasRealYt = mIsLive && isRealYoutubeId(mv.youtube_live_id);
       return `
-      <section class="md:hidden space-y-3">
-        <div class="flex gap-1.5 overflow-x-auto pb-1">
-          ${state.venues.map(v => {
-            const active = v.venue_id === mv.venue_id;
-            const live = v.status_venue === 'LIVE';
-            return `
-              <button type="button" onclick="ui.liveMobileSelectedVenueId='${v.venue_id}'; renderCurrentPage();"
-                class="px-3 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap border-2 transition flex items-center gap-1.5 shrink-0 ${active ? 'bg-[#111318] text-amber-300 border-amber-400 shadow' : 'bg-white text-slate-700 border-[#E5E2DA]'}">
-                ${live ? '<span class="live-dot"></span>' : '<span>⏸</span>'}
-                <span>${v.isDewanBesar ? '★ ' : ''}${esc(v.kod)}</span>
-              </button>`;
-          }).join('')}
-        </div>
-
-        ${!focusedVenue ? `
-          <div class="rounded-2xl overflow-hidden bg-[#121621] text-white border-2 border-amber-400/70 shadow-xl">
-            <div class="video-stage-sim p-4 space-y-3">
+      <section id="live-mobile-preview-card" class="md:hidden">
+        <div class="rounded-2xl overflow-hidden bg-[#121621] text-white border-2 border-amber-400/75 shadow-xl">
+          <!-- Bingkai Video 16:9 Embed Senyap (pointer-events-none -> klik buka popup daftar hadir, tidak keluar ke YouTube!) -->
+          <div onclick="requestEnterVenue('${mv.venue_id}')" class="relative w-full aspect-video bg-black overflow-hidden cursor-pointer">
+            ${mHasRealYt ? `
+              <iframe
+                class="absolute inset-0 w-full h-full border-0 pointer-events-none"
+                src="${buildYoutubeEmbedUrl(mv.youtube_live_id, { autoplay: true, muted: true, controls: false, loop: true })}"
+                title="Pratonton Senyap ${esc(mv.nama)}"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                referrerpolicy="strict-origin-when-cross-origin"></iframe>
+            ` : `<div class="video-stage-sim absolute inset-0"></div>`}
+            <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/60 p-3 flex flex-col justify-between">
               <div class="flex items-center justify-between gap-2">
                 <span class="px-2.5 py-1 rounded text-[11px] font-bold flex items-center gap-1.5 ${mIsLive ? 'bg-red-600 text-white' : 'bg-slate-700 text-slate-200'}">
-                  ${mIsLive ? '<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span> YT LIVE' : '⏸ ' + esc(mv.status_venue)}
+                  ${mIsLive ? '<span class="w-2 h-2 rounded-full bg-white animate-pulse"></span> YT LIVE · SENYAP' : '⏸ ' + esc(mv.status_venue)}
                 </span>
-                <span class="text-xs font-mono-code text-amber-300 font-bold">👁 ${mv.penonton} penonton</span>
+                <span class="px-2 py-0.5 rounded bg-black/75 text-amber-300 text-[11px] font-mono-code font-bold">👁 ${mv.penonton}</span>
               </div>
-              <div class="p-3.5 rounded-xl bg-white/95 text-[#111318] border-l-4 border-amber-400 flex items-start gap-3">
-                ${mp ? getAvatarHtml(mp, 'w-12 h-12') : ''}
-                <div class="min-w-0">
-                  <div class="text-[11px] font-bold uppercase text-[#A16207]">${esc(mv.kod)} · ${esc(mv.lokasi)}</div>
-                  <div class="font-heading font-extrabold text-sm leading-snug mt-0.5">${mp ? esc(mp.tajuk) : 'Sesi Rehat Sementara'}</div>
-                  <div class="text-xs text-slate-600 mt-1">🎙️ ${mp ? esc(mp.nama_ketua) : 'Menunggu pembentang seterusnya'}</div>
-                </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2.5 py-1 rounded-lg bg-[#111318]/85 border border-amber-400/50 text-amber-300 text-[11px] font-extrabold">
+                  🔇 Ketik untuk Dengar &amp; Tonton Penuh
+                </span>
+                <span class="font-mono-code text-[11px] font-bold text-white bg-black/70 px-2 py-0.5 rounded">${esc(mv.kod)}</span>
               </div>
-              <div class="flex gap-2">
-                <button type="button" onclick="requestEnterVenue('${mv.venue_id}')" class="flex-1 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-xs shadow-md">
-                  ${mChecked ? '🔊 Buka Pemain & Aktifkan Bunyi' : '▶ Daftar Hadir & Tonton Live'}
-                </button>
-                <button type="button" onclick="copyVenueDeepLink('${mv.venue_id}')" class="px-3.5 py-3 rounded-xl bg-white/15 text-amber-300 font-bold text-xs" title="Salin pautan QR terus venue">
-                  🔗 QR
-                </button>
-              </div>
-            </div>
-            <div class="px-4 py-3 bg-[#0D1018] border-t border-white/10 text-xs text-slate-300">
-              <strong class="text-amber-300">Aturcara Semasa:</strong> ${esc((mv.aturcara || []).find(a => a.status === 'SEMASA')?.perkara || 'Sila rujuk papan aturcara')}
             </div>
           </div>
-        ` : ''}
+
+          <div class="p-4 space-y-3">
+            <div class="p-3 rounded-xl bg-white/95 text-[#111318] border-l-4 border-amber-400 flex items-start gap-3">
+              ${mp ? getAvatarHtml(mp, 'w-11 h-11') : ''}
+              <div class="min-w-0">
+                <div class="text-[11px] font-bold uppercase text-[#A16207]">${esc(mv.kod)} · ${esc(mv.lokasi)}</div>
+                <div class="font-heading font-extrabold text-sm leading-snug mt-0.5">${mp ? esc(mp.tajuk) : 'Sesi Rehat Sementara'}</div>
+                <div class="text-xs text-slate-600 mt-0.5">🎙️ ${mp ? esc(mp.nama_ketua) : 'Menunggu pembentang seterusnya'}</div>
+              </div>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" onclick="requestEnterVenue('${mv.venue_id}')" class="flex-1 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-xs shadow-md">
+                ${mChecked ? '🔊 Buka Pemain Inline & Aktifkan Bunyi' : '▶ Daftar Hadir & Tonton Live (Inline)'}
+              </button>
+              <button type="button" onclick="copyVenueDeepLink('${mv.venue_id}')" class="px-3.5 py-3 rounded-xl bg-white/15 text-amber-300 font-bold text-xs" title="Salin pautan QR terus venue">
+                🔗 QR
+              </button>
+            </div>
+          </div>
+          <div class="px-4 py-3 bg-[#0D1018] border-t border-white/10 text-xs text-slate-300">
+            <strong class="text-amber-300">Aturcara Semasa:</strong> ${esc((mv.aturcara || []).find(a => a.status === 'SEMASA')?.perkara || 'Sila rujuk papan aturcara')}
+          </div>
+        </div>
       </section>`;
     })()}
 
-    <!-- GRID 6 VENUE YOUTUBE LIVE SERENTAK (DESKTOP md+ · MUTED BY DEFAULT) -->
+    <!-- GRID 6 VENUE YOUTUBE LIVE EMBED SERENTAK (DESKTOP md+ · MUTED VISUAL ONLY · KLIK MASUK DALAM SISTEM) -->
     <section class="hidden md:grid md:grid-cols-2 lg:grid-cols-3 gap-4">
       ${state.venues.map(v => {
         const p = v.peserta_semasa_id ? getPeserta(v.peserta_semasa_id) : null;
         const isFocused = ui.liveFocusedVenueId === v.venue_id;
         const checkedIn = Boolean(ui.checkedInVenues[v.venue_id]);
         const isLive = v.status_venue === 'LIVE' && Boolean(v.youtube_live_id);
+        const hasRealYt = isLive && isRealYoutubeId(v.youtube_live_id);
+        const thumbUrl = getYoutubeThumbUrl(v.youtube_live_id);
 
         return `
           <div onclick="requestEnterVenue('${v.venue_id}')"
             class="rounded-2xl overflow-hidden bg-[#121621] text-white border transition cursor-pointer group ${isFocused ? 'video-stage-grid-active' : 'border-slate-800 hover:border-amber-400/70'}">
-            <div class="video-stage-sim aspect-video p-3.5 flex flex-col justify-between relative">
-              <div class="flex items-center justify-between gap-2 relative z-10">
-                <span class="px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 ${isLive ? 'bg-red-600 text-white' : 'bg-slate-700 text-slate-200'}">
-                  ${isLive ? '<span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span> YT LIVE' : '⏸ ' + esc(v.status_venue)}
-                </span>
-                ${isFocused ? `
-                  <span class="px-2 py-0.5 rounded bg-amber-400 text-[#111318] text-[10px] font-extrabold flex items-center gap-1.5">
-                    <span class="eq-bars" style="height:11px"><span style="background:#111318"></span><span style="background:#111318"></span><span style="background:#111318"></span></span>
-                    BUNYI AKTIF
+            <div class="relative aspect-video bg-black overflow-hidden">
+              ${isFocused ? `
+                ${thumbUrl ? `<img src="${thumbUrl}" alt="${esc(v.nama)}" class="absolute inset-0 w-full h-full object-cover opacity-35" />` : `<div class="video-stage-sim absolute inset-0"></div>`}
+                <div class="absolute inset-0 bg-[#111318]/65 flex flex-col items-center justify-center p-4 text-center gap-2">
+                  <span class="px-3 py-1.5 rounded-full bg-amber-400 text-[#111318] text-xs font-extrabold flex items-center gap-2 shadow-lg">
+                    <span class="eq-bars" style="height:12px"><span style="background:#111318"></span><span style="background:#111318"></span><span style="background:#111318"></span></span>
+                    <span>SEDANG DITONTON DI PENTAS UTAMA ATAS</span>
                   </span>
-                ` : `
-                  <span class="px-2 py-0.5 rounded bg-black/75 text-slate-200 text-[10px] font-semibold">
-                    ${checkedIn ? '🔇 SENYAP · Klik dengar' : '🔇 SENYAP · Klik masuk & daftar hadir'}
-                  </span>
-                `}
-              </div>
-
-              <div class="my-auto p-3 rounded-lg bg-white/95 text-[#111318] border-l-4 ${v.isDewanBesar ? 'border-amber-400' : 'border-[#111318]'} shadow-lg group-hover:scale-[1.01] transition flex items-center gap-3">
-                ${p ? getAvatarHtml(p, 'w-11 h-11') : ''}
-                <div class="min-w-0">
-                  <div class="text-[9px] font-bold uppercase text-[#A16207]">${esc(v.lokasi)} · ${esc(v.kategori_nama)}</div>
-                  <div class="font-heading font-bold text-xs leading-snug line-clamp-2 mt-0.5">${p ? esc(p.tajuk) : 'Sesi Rehat Sementara'}</div>
-                  <div class="text-[10px] text-slate-600 mt-0.5 truncate">🎙️ ${p ? esc(p.nama_ketua) : 'Seterusnya: ' + esc(getPeserta(v.peserta_seterusnya_id)?.nama_ketua || '-')}</div>
                 </div>
-              </div>
+              ` : hasRealYt ? `
+                <iframe
+                  class="absolute inset-0 w-full h-full border-0 pointer-events-none"
+                  src="${buildYoutubeEmbedUrl(v.youtube_live_id, { autoplay: true, muted: true, controls: false, loop: true })}"
+                  title="Siaran Senyap ${esc(v.nama)}"
+                  loading="lazy"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerpolicy="strict-origin-when-cross-origin"></iframe>
+              ` : `
+                <div class="video-stage-sim absolute inset-0"></div>
+              `}
 
-              <div class="flex items-center justify-between text-[10px] text-slate-300 relative z-10">
-                <span class="font-mono-code font-bold ${v.isDewanBesar ? 'text-amber-300' : 'text-white'}">${v.isDewanBesar ? '★ ' : ''}${esc(v.kod)}</span>
-                <span>${checkedIn ? '✔ Hadir · ' : ''}👁 ${v.penonton}</span>
+              <!-- Lapisan Overlay & Klik (Halang keluar ke YouTube, papar info pembentang & status) -->
+              <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/10 to-black/65 p-3 flex flex-col justify-between z-10">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 ${isLive ? 'bg-red-600 text-white' : 'bg-slate-700 text-slate-200'}">
+                    ${isLive ? '<span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span> YT LIVE' : '⏸ ' + esc(v.status_venue)}
+                  </span>
+                  ${isFocused ? `
+                    <span class="px-2 py-0.5 rounded bg-amber-400 text-[#111318] text-[10px] font-extrabold">🔊 BUNYI AKTIF</span>
+                  ` : `
+                    <span class="px-2 py-0.5 rounded bg-black/75 text-slate-100 text-[10px] font-semibold group-hover:bg-amber-400 group-hover:text-[#111318] transition">
+                      ${checkedIn ? '🔇 SENYAP · Klik dengar' : '🔇 SENYAP · Klik masuk & daftar hadir'}
+                    </span>
+                  `}
+                </div>
+
+                <!-- Bar Ringkas Pembentang di Bahagian Bawah Video -->
+                <div class="space-y-1.5">
+                  <div class="p-2 rounded-lg bg-[#111318]/85 backdrop-blur-sm border border-white/15 flex items-center gap-2.5">
+                    ${p ? getAvatarHtml(p, 'w-8 h-8 shrink-0') : ''}
+                    <div class="min-w-0 flex-1">
+                      <div class="font-heading font-bold text-[11px] text-white leading-tight line-clamp-1">${p ? esc(p.tajuk) : 'Sesi Rehat Sementara'}</div>
+                      <div class="text-[10px] text-amber-200 truncate mt-0.5">🎙️ ${p ? esc(p.nama_ketua) : 'Seterusnya: ' + esc(getPeserta(v.peserta_seterusnya_id)?.nama_ketua || '-')}</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between text-[10px] text-slate-200">
+                    <span class="font-mono-code font-bold ${v.isDewanBesar ? 'text-amber-300' : 'text-white'}">${v.isDewanBesar ? '★ ' : ''}${esc(v.kod)} · ${esc(v.lokasi)}</span>
+                    <span>${checkedIn ? '✔ Hadir · ' : ''}👁 ${v.penonton}</span>
+                  </div>
+                </div>
               </div>
             </div>
 
             <div class="px-3.5 py-2.5 bg-[#0D1018] border-t border-white/10 flex items-center justify-between gap-2">
               <div class="min-w-0">
-                <div class="font-heading font-bold text-xs text-white truncate">${esc(v.nama)} (${esc(v.lokasi)})</div>
-                <div class="text-[11px] text-slate-400 truncate">${esc((v.aturcara || []).find(a => a.status === 'SEMASA')?.perkara || 'Aturcara sedang berlangsung')}</div>
+                <div class="font-heading font-bold text-xs text-white truncate">${esc(v.nama)}</div>
+                <div class="text-[11px] text-slate-400 truncate">${esc(v.youtube_sample_channel ? `📺 ${v.youtube_sample_channel} · ` : '')}${esc((v.aturcara || []).find(a => a.status === 'SEMASA')?.perkara || 'Aturcara sedang berlangsung')}</div>
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <button type="button" onclick="event.stopPropagation(); copyVenueDeepLink('${v.venue_id}');" title="Salin Pautan QR Terus ke ${esc(v.kod)}" class="px-2 py-1 rounded bg-white/10 hover:bg-amber-400 hover:text-[#111318] text-amber-300 text-[10px] font-bold transition">🔗 QR</button>
-                <span class="text-[11px] font-bold ${isFocused ? 'text-amber-300' : 'text-amber-300/85'}">
+                <span class="text-[11px] font-bold text-amber-300">
                   ${isFocused ? '🔊 Fokus' : (checkedIn ? 'Dengar →' : 'Daftar Hadir →')}
                 </span>
               </div>
@@ -7279,8 +7414,10 @@ function requestEnterVenue(venueId, forceFullForm = false) {
 
   if (ui.checkedInVenues[venueId] || getPrimaryRole() !== 'AWAM') {
     ui.liveFocusedVenueId = venueId;
+    ui.liveFocusedMuted = false;
+    ui.liveMobileSelectedVenueId = venueId;
     renderCurrentPage();
-    showToast(`Bunyi YouTube Live diaktifkan untuk ${v.nama}. Venue lain kekal senyap.`);
+    showToast(`Bunyi YouTube Live diaktifkan secara inline untuk ${v.nama}. Venue lain kekal senyap.`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
@@ -7376,6 +7513,8 @@ function quickConfirmVenueAttendance(venueId) {
   v.penonton = (v.penonton || 0) + 1;
   ui.checkedInVenues[venueId] = true;
   ui.liveFocusedVenueId = venueId;
+  ui.liveFocusedMuted = false;
+  ui.liveMobileSelectedVenueId = venueId;
   ui.currentPage = 'live';
 
   closeModal();
@@ -7725,6 +7864,8 @@ function submitVenueAttendance(e, venueId) {
 
   ui.checkedInVenues[venueId] = true;
   ui.liveFocusedVenueId = venueId;
+  ui.liveFocusedMuted = false;
+  ui.liveMobileSelectedVenueId = venueId;
   ui.currentPage = 'live';
 
   closeModal();
@@ -8520,6 +8661,8 @@ function saveVenueYoutubeLink(e, venueId) {
   const url = document.getElementById('yt-url-input').value.trim();
   v.youtube_live_url = url;
   v.youtube_live_id = extractYoutubeId(url);
+  v.youtube_sample_title = '';
+  v.youtube_sample_channel = '';
   v.status_venue = v.youtube_live_id ? 'LIVE' : 'REHAT';
   v.kemaskini = formatNowTime();
   recordAudit('URUSETIA_VENUE', 'KEMASKINI_YOUTUBE_LIVE', `${v.kod}: Pautan YouTube Live Unlisted dikemaskini (${v.youtube_live_id}).`);
