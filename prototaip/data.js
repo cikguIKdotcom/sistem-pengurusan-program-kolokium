@@ -64,6 +64,76 @@ function makePortraitSvg(initials, accent = '#FACC15', bg = '#1E2433') {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 }
 
+// Penjana Banner Rasmi Majlis 16:9 (Warisan Bunga Kalumpang & Bendera Negeri Perak)
+function makeLedBannerSvg(kicker, title, subtitle, footer, theme = 'dark') {
+  const isGold = theme === 'gold';
+  const bg1 = isGold ? '#1B170A' : '#0E121B';
+  const bg2 = isGold ? '#2D230B' : '#181E2E';
+  const accent = '#FACC15';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+    <defs>
+      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${bg1}"/>
+        <stop offset="55%" stop-color="${bg2}"/>
+        <stop offset="100%" stop-color="#0A0D14"/>
+      </linearGradient>
+      <radialGradient id="glow" cx="50%" cy="46%" r="55%">
+        <stop offset="0%" stop-color="${accent}" stop-opacity="0.20"/>
+        <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <rect width="1600" height="900" fill="url(#bg)"/>
+    <rect width="1600" height="900" fill="url(#glow)"/>
+    <!-- Jalur Rasmi Bendera Negeri Perak (Atas & Bawah) -->
+    <rect x="0" y="0" width="1600" height="10" fill="#FFFFFF"/>
+    <rect x="0" y="10" width="1600" height="10" fill="#FACC15"/>
+    <rect x="0" y="20" width="1600" height="10" fill="#111318"/>
+    <rect x="0" y="870" width="1600" height="10" fill="#FFFFFF"/>
+    <rect x="0" y="880" width="1600" height="10" fill="#FACC15"/>
+    <rect x="0" y="890" width="1600" height="10" fill="#111318"/>
+    <!-- Bingkai Dalaman Emas -->
+    <rect x="52" y="56" width="1496" height="788" rx="28" fill="none" stroke="${accent}" stroke-opacity="0.38" stroke-width="2.5"/>
+    <rect x="68" y="72" width="1464" height="756" rx="22" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.5"/>
+    <!-- Motif Bunga Kalumpang Perak Kiri & Kanan -->
+    <g transform="translate(215,450) scale(3.1)" opacity="0.14">
+      <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${accent}" stroke="${accent}" stroke-width="2"/>
+      <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${accent}" stroke="${accent}" stroke-width="2" transform="rotate(72)"/>
+      <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${accent}" stroke="${accent}" stroke-width="2" transform="rotate(144)"/>
+      <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${accent}" stroke="${accent}" stroke-width="2" transform="rotate(216)"/>
+      <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${accent}" stroke="${accent}" stroke-width="2" transform="rotate(288)"/>
+      <circle r="10" fill="#111318" stroke="${accent}" stroke-width="2.5"/>
+    </g>
+    <g transform="translate(1385,450) scale(3.1)" opacity="0.14">
+      <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${accent}" stroke="${accent}" stroke-width="2"/>
+      <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${accent}" stroke="${accent}" stroke-width="2" transform="rotate(72)"/>
+      <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${accent}" stroke="${accent}" stroke-width="2" transform="rotate(144)"/>
+      <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${accent}" stroke="${accent}" stroke-width="2" transform="rotate(216)"/>
+      <path d="M0 -10 C-9 -20 -11 -35 0 -46 C11 -35 9 -20 0 -10 Z" fill="${accent}" stroke="${accent}" stroke-width="2" transform="rotate(288)"/>
+      <circle r="10" fill="#111318" stroke="${accent}" stroke-width="2.5"/>
+    </g>
+    <!-- Lencana Kalumpang Atas Tengah -->
+    <g transform="translate(800,190) scale(1.25)">
+      <circle r="54" fill="#111318" stroke="${accent}" stroke-width="2.5"/>
+      <path d="M0 -8 C-7 -16 -9 -28 0 -37 C9 -28 7 -16 0 -8 Z" fill="${accent}" fill-opacity="0.28" stroke="${accent}" stroke-width="2"/>
+      <path d="M0 -8 C-7 -16 -9 -28 0 -37 C9 -28 7 -16 0 -8 Z" fill="${accent}" fill-opacity="0.28" stroke="${accent}" stroke-width="2" transform="rotate(72)"/>
+      <path d="M0 -8 C-7 -16 -9 -28 0 -37 C9 -28 7 -16 0 -8 Z" fill="${accent}" fill-opacity="0.28" stroke="${accent}" stroke-width="2" transform="rotate(144)"/>
+      <path d="M0 -8 C-7 -16 -9 -28 0 -37 C9 -28 7 -16 0 -8 Z" fill="${accent}" fill-opacity="0.28" stroke="${accent}" stroke-width="2" transform="rotate(216)"/>
+      <path d="M0 -8 C-7 -16 -9 -28 0 -37 C9 -28 7 -16 0 -8 Z" fill="${accent}" fill-opacity="0.28" stroke="${accent}" stroke-width="2" transform="rotate(288)"/>
+      <circle r="8" fill="#111318" stroke="${accent}" stroke-width="2.2"/>
+      <circle r="3.5" fill="${accent}"/>
+    </g>
+    <!-- Teks Rasmi Banner -->
+    <rect x="470" y="278" width="660" height="44" rx="22" fill="${accent}" fill-opacity="0.16" stroke="${accent}" stroke-opacity="0.6" stroke-width="1.5"/>
+    <text x="800" y="307" text-anchor="middle" fill="${accent}" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="21" font-weight="800" letter-spacing="3">${kicker}</text>
+    <text x="800" y="425" text-anchor="middle" fill="#FFFFFF" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="68" font-weight="800">${title}</text>
+    <rect x="680" y="462" width="240" height="6" rx="3" fill="${accent}"/>
+    <text x="800" y="535" text-anchor="middle" fill="#FDE68A" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="30" font-weight="600">${subtitle}</text>
+    <text x="800" y="690" text-anchor="middle" fill="#CBD5E1" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="22" font-weight="700">ANJURAN SEKTOR SUMBER TEKNOLOGI PENDIDIKAN, JABATAN PENDIDIKAN NEGERI PERAK</text>
+    <text x="800" y="732" text-anchor="middle" fill="#94A3B8" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="20" font-weight="600">${footer}</text>
+  </svg>`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+}
+
 const INITIAL_STATE = {
   edisiAktif: {
     edisi_id: 'KOL2027',
@@ -263,6 +333,19 @@ const INITIAL_STATE = {
       status_aktif: true
     },
     {
+      id: 'operator_led',
+      nama: 'En. Hafizuddin bin Razak',
+      email: 'led.dewanbesar@moe-dl.edu.my',
+      peranan: ['OPERATOR_LED'],
+      juri_gelaran: '',
+      label: 'Operator LED Dewan Besar (Khusus Skrin LED)',
+      organisasi: 'Unit Teknikal AV · SSTP Perak / PPD Perak Tengah',
+      no_tel: '013-5521088',
+      assignedVenues: ['V6', 'V1', 'V2', 'V3', 'V4', 'V5'],
+      assignedKategori: [],
+      status_aktif: true
+    },
+    {
       id: 'admin',
       nama: 'Tn. Hj. Zulkifli bin Othman',
       email: 'admin.kolokium@moe-dl.edu.my',
@@ -381,6 +464,39 @@ const INITIAL_STATE = {
       wajib_slaid: true,
       wajib_poster: false,
       wajib_video: true
+    }
+  ],
+
+  // Banner Rasmi Majlis untuk Mod LED Dewan Besar (Boleh Muat Naik Gambar Sendiri oleh Operator LED / Super Admin)
+  ledActiveBannerId: 'BNR-01',
+  ledBanners: [
+    {
+      id: 'BNR-01',
+      tajuk: 'Backdrop Rasmi Majlis Perasmian & Selamat Datang',
+      kategori: 'Perasmian',
+      gambar_url: makeLedBannerSvg(
+        'SELAMAT DATANG · DEWAN BESAR PERAK TENGAH',
+        'KOLOKIUM XXXXX 2027',
+        'Memartabat Amalan Terbaik &amp; Inovasi Pendidikan Berimpak Tinggi',
+        'Dikuasakan oleh Pejabat Pendidikan Negeri Perak Daerah Perak Tengah · 12 – 13 Ogos 2027',
+        'dark'
+      ),
+      dimuat_naik_oleh: 'Templat Rasmi SSTP Perak',
+      tarikh: '12 Ogos 2027'
+    },
+    {
+      id: 'BNR-02',
+      tajuk: 'Slaid Rehat, Minum Pagi & Penyelarasan Penjurian',
+      kategori: 'Rehat',
+      gambar_url: makeLedBannerSvg(
+        'SESI REHAT &amp; PENYELARASAN PANEL JURI',
+        'REHAT SEMENTARA',
+        'Sesi Pembentangan Seterusnya Akan Bersambung Sebentar Lagi',
+        'Imbas Kod QR Portal untuk Semakan Aturcara &amp; e-Sijil Kehadiran Digital',
+        'gold'
+      ),
+      dimuat_naik_oleh: 'Templat Rasmi SSTP Perak',
+      tarikh: '12 Ogos 2027'
     }
   ],
 

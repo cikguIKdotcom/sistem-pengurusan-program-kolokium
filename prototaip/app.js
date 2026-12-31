@@ -10,6 +10,18 @@ const ui = {
   currentPage: 'utama',
   currentSsoId: 'guest',
   ledModeOpen: false,
+  ledSpotlightVenueId: 'V6',
+  ledLayout: 'SPOTLIGHT', // 'SPOTLIGHT' | 'GRID6' | 'BANNER' | 'INFO'
+  ledBandwidthMode: 'FULL_6', // 'FULL_6' | 'LITE_1'
+  ledMuted: true, // Lalai SENYAP untuk elak gema PA sistem Dewan Besar
+  ledAutoRotateSec: 0, // 0 | 30 | 60
+  ledAutoRotateTick: 0,
+  ledBannerShowClock: true,
+  ledBannerShowTicker: true,
+  ledBannerFit: 'cover', // 'cover' | 'contain'
+  ledControlsHidden: false,
+  ledDraftBannerDataUrl: '',
+  ledDraftBannerName: '',
   chatbotDrawerOpen: false,
 
   // Laman Utama (Marquee, Tab Pintar & Direktori Peserta Berdaftar)
@@ -380,6 +392,7 @@ function getPrimaryRole() {
   if (u.peranan.includes('JURI')) return 'JURI';
   if (u.peranan.includes('URUSETIA_VENUE')) return 'URUSETIA_VENUE';
   if (u.peranan.includes('PUBLISITI')) return 'PUBLISITI';
+  if (u.peranan.includes('OPERATOR_LED')) return 'OPERATOR_LED';
   if (u.peranan.includes('PESERTA_KETUA')) return 'PESERTA_KETUA';
   if (u.peranan.includes('PESERTA_AHLI')) return 'PESERTA_AHLI';
   return 'AWAM';
@@ -497,6 +510,20 @@ function ensureStateDefaults(target) {
   }
   if (!Array.isArray(target.dokumenRasmi)) target.dokumenRasmi = fallback.dokumenRasmi;
   if (!Array.isArray(target.ssoProfiles) || !target.ssoProfiles.length) target.ssoProfiles = fallback.ssoProfiles;
+  if (!target.ssoProfiles.some(u => Array.isArray(u.peranan) && u.peranan.includes('OPERATOR_LED'))) {
+    const fbOpLed = fallback.ssoProfiles.find(u => Array.isArray(u.peranan) && u.peranan.includes('OPERATOR_LED'));
+    if (fbOpLed) {
+      const pubIdx = target.ssoProfiles.findIndex(u => u.id === 'publisiti');
+      if (pubIdx >= 0) target.ssoProfiles.splice(pubIdx + 1, 0, deepClone(fbOpLed));
+      else target.ssoProfiles.push(deepClone(fbOpLed));
+    }
+  }
+  if (!Array.isArray(target.ledBanners) || !target.ledBanners.length) {
+    target.ledBanners = deepClone(fallback.ledBanners || []);
+  }
+  if (!target.ledActiveBannerId || !target.ledBanners.some(b => b.id === target.ledActiveBannerId)) {
+    target.ledActiveBannerId = target.ledBanners[0]?.id || '';
+  }
   if (!target.panelJuriVenue || typeof target.panelJuriVenue !== 'object') target.panelJuriVenue = {};
   if (!Array.isArray(target.kategori)) target.kategori = [];
   if (!Array.isArray(target.venues)) target.venues = [];
@@ -847,6 +874,7 @@ function getRoleHome(role) {
     case 'JURI': return 'penjurian';
     case 'URUSETIA_VENUE': return 'urusetia';
     case 'PUBLISITI': return 'news';
+    case 'OPERATOR_LED': return 'led_console';
     case 'PESERTA_KETUA':
     case 'PESERTA_AHLI': return 'portal_peserta';
     default: return 'utama';
@@ -889,11 +917,17 @@ function getNavItemsForRole(role) {
         { id: 'news_cms', label: 'Terbitkan News Harian (CMS)', icon: 'pen-square' },
         { id: 'news_portal', label: 'Senarai Berita Terbit', icon: 'newspaper' }
       ];
+    case 'OPERATOR_LED':
+      return [
+        { id: 'led_console', label: 'Kawalan & Banner LED Dewan Besar', icon: 'monitor' },
+        { id: 'dashboard', label: 'Semak Live Dashboard', icon: 'layout-dashboard' }
+      ];
     case 'SUPER_ADMIN':
       return [
         { id: 'admin_users', label: 'Lantik Staf & Juri', icon: 'users' },
         { id: 'admin_venues', label: 'Venue & Kategori', icon: 'building-2' },
         { id: 'admin_operasi', label: 'Operasi Venue (V1–V6)', icon: 'radio' },
+        { id: 'admin_led', label: 'Kawalan & Banner LED', icon: 'monitor' },
         { id: 'admin_urusetia', label: 'Pendaftaran & Statistik', icon: 'clipboard-list' },
         { id: 'admin_moderasi', label: 'Tindakan & Keputusan 50/50', icon: 'trophy', badgeCount: getKetuaJuriPendingApprovalCount() + getKetuaUrusetiaPendingMcCount() },
         { id: 'admin_news', label: 'News & Publisiti', icon: 'newspaper' },
@@ -952,10 +986,10 @@ function renderChrome() {
     chatHeaderSub.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Gemini API · Sumber: Kertas Konsep ${esc(ed.tahun)}`;
   }
 
-  // Kawal keterlihatan butang Mod LED (SUPER_ADMIN SAHAJA), Balloon Tindakan & ChatBot Widget (AWAM SAHAJA)
+  // Kawal keterlihatan butang Mod LED (SUPER_ADMIN & OPERATOR_LED SAHAJA), Balloon Tindakan & ChatBot Widget (AWAM SAHAJA)
   const ledBtn = document.getElementById('header-led-btn');
   if (ledBtn) {
-    const showLed = role === 'SUPER_ADMIN';
+    const showLed = role === 'SUPER_ADMIN' || role === 'OPERATOR_LED';
     ledBtn.classList.toggle('hidden', !showLed);
     if (!showLed && ui.ledModeOpen) closeLedMode();
   }
@@ -1015,6 +1049,7 @@ function renderChrome() {
       JURI: 'Juri',
       URUSETIA_VENUE: 'U. Venue',
       PUBLISITI: 'Publisiti',
+      OPERATOR_LED: 'Op. LED',
       PESERTA_KETUA: 'Peserta',
       PESERTA_AHLI: 'Ahli'
     };
@@ -1112,13 +1147,20 @@ function getMobileBottomNavItems(role) {
         { id: 'news_portal', label: 'Berita Terbit', icon: 'newspaper', active: isNavItemActive('news_portal'), onClick: "navigate('news_portal')" },
         { id: 'logout', label: 'Log Keluar', icon: 'log-out', active: false, onClick: "switchSsoProfile('guest')" }
       ];
+    case 'OPERATOR_LED':
+      return [
+        { id: 'led_console', label: 'Kawalan LED', icon: 'monitor', active: isNavItemActive('led_console'), onClick: "navigate('led_console')" },
+        { id: 'open_led', label: 'Lancar LED', icon: 'tv', active: false, onClick: 'openLedMode()' },
+        { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard', active: isNavItemActive('dashboard'), onClick: "navigate('dashboard')" },
+        { id: 'logout', label: 'Keluar', icon: 'log-out', active: false, onClick: "switchSsoProfile('guest')" }
+      ];
     case 'SUPER_ADMIN':
       return [
         { id: 'admin_users', label: 'Staf/Juri', icon: 'users', active: isNavItemActive('admin_users'), onClick: "navigate('admin_users')" },
         { id: 'admin_venues', label: 'Venue', icon: 'building-2', active: isNavItemActive('admin_venues'), onClick: "navigate('admin_venues')" },
         { id: 'admin_urusetia', label: 'Daftar', icon: 'clipboard-list', active: isNavItemActive('admin_urusetia'), onClick: "navigate('admin_urusetia')" },
         { id: 'admin_moderasi', label: 'Keputusan', icon: 'trophy', badge: getKetuaJuriPendingApprovalCount() + getKetuaUrusetiaPendingMcCount(), active: isNavItemActive('admin_moderasi'), onClick: "navigate('admin_moderasi')" },
-        { id: 'more', label: 'Lagi', icon: 'menu', active: isNavItemActive('admin_operasi') || isNavItemActive('admin_news') || isNavItemActive('admin_edisi'), onClick: 'openMobileMoreMenu()' }
+        { id: 'more', label: 'Lagi', icon: 'menu', active: isNavItemActive('admin_operasi') || isNavItemActive('admin_led') || isNavItemActive('admin_news') || isNavItemActive('admin_edisi'), onClick: 'openMobileMoreMenu()' }
       ];
     default: // AWAM
       return [
@@ -1155,6 +1197,7 @@ function openMobileMoreMenu() {
   const links = isAdmin
     ? [
         { label: 'Operasi Venue (V1–V6)', desc: 'YouTube Live, aturcara, pembentang & finalis hadir', icon: 'radio', action: "closeModal(); navigate('admin_operasi');" },
+        { label: 'Kawalan & Banner LED Dewan Besar', desc: 'Muat naik banner majlis & atur susun atur LED', icon: 'monitor', action: "closeModal(); navigate('admin_led');" },
         { label: 'News & Publisiti', desc: 'Terbit, sunting berita & kawalan LED Ticker', icon: 'newspaper', action: "closeModal(); navigate('admin_news');" },
         { label: 'Edisi, Data, Backup & Reset', desc: 'Export/Import JSON, Jana Tahun Baharu & Reset', icon: 'settings', action: "closeModal(); navigate('admin_edisi');" },
         { label: 'Mod LED Dewan Besar', desc: 'Lancar paparan skrin penuh dewan', icon: 'monitor', action: 'closeModal(); openLedMode();' },
@@ -1210,6 +1253,7 @@ function isNavItemActive(itemId) {
   if (itemId === 'admin_users') return ui.currentPage === 'admin' && ui.adminPanelTab === 'users';
   if (itemId === 'admin_venues') return ui.currentPage === 'admin' && ui.adminPanelTab === 'venues';
   if (itemId === 'admin_operasi') return ui.currentPage === 'admin' && ui.adminPanelTab === 'operasi';
+  if (itemId === 'admin_led') return ui.currentPage === 'admin' && ui.adminPanelTab === 'led';
   if (itemId === 'admin_urusetia') return ui.currentPage === 'admin' && ui.adminPanelTab === 'urusetia';
   if (itemId === 'admin_moderasi') return ui.currentPage === 'admin' && ui.adminPanelTab === 'moderasi';
   if (itemId === 'admin_news') return ui.currentPage === 'admin' && ui.adminPanelTab === 'news';
@@ -1300,6 +1344,8 @@ function switchSsoProfile(profileId) {
   } else if (role === 'PUBLISITI') {
     ui.currentPage = 'news';
     ui.newsTab = 'cms';
+  } else if (role === 'OPERATOR_LED') {
+    ui.currentPage = 'led_console';
   } else if (role === 'PESERTA_KETUA' || role === 'PESERTA_AHLI') {
     ui.currentPage = 'portal_peserta';
     ui.pesertaPortalTab = 'profil';
@@ -1333,6 +1379,7 @@ function renderCurrentPage() {
     case 'live': root.innerHTML = renderLiveKolokium(); break;
     case 'dashboard': root.innerHTML = renderLiveDashboard(); break;
     case 'urusetia': root.innerHTML = renderUrusetiaWorkspace(); break;
+    case 'led_console': root.innerHTML = renderOperatorLedConsole(); break;
     case 'ketua_urusetia': root.innerHTML = renderKetuaUrusetiaWorkspace(); break;
     case 'repositari': root.innerHTML = renderRepositari(); break;
     case 'news': root.innerHTML = renderNews(); break;
@@ -7896,7 +7943,7 @@ function renderLiveDashboard() {
         <h2 class="font-heading text-2xl sm:text-3xl font-extrabold text-[#111318]">Live Dashboard Pembentangan &amp; Aturcara Venue</h2>
         <p class="text-sm text-slate-600 mt-1">Paparan foto pembentang, nama peserta, tajuk Kajian Tindakan/Inovasi, butiran ringkas, serta aturcara semasa setiap venue.</p>
       </div>
-      ${hasRole('SUPER_ADMIN') ? `
+      ${hasRole('SUPER_ADMIN', 'OPERATOR_LED') ? `
       <button onclick="openLedMode()" class="px-4 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-xs shadow-lg flex items-center gap-2 transition self-start md:self-auto">
         <i data-lucide="monitor" class="w-4 h-4"></i>
         <span>Lancar Mod LED Dewan Besar</span>
@@ -8872,14 +8919,385 @@ function advanceNextPresenter(venueId) {
 }
 
 // ==========================================================================
-// MOD SKRIN PENUH LED DEWAN BESAR (DENGAN GAMBAR PEMBENTANG & NEWS TICKER)
+// KONSOL KHAS OPERATOR LED & PENGURUSAN BANNER RASMI MAJLIS
 // ==========================================================================
-function openLedMode() {
-  if (!hasRole('SUPER_ADMIN')) {
-    showToast('Mod LED Dewan Besar hanya dibenarkan untuk Super Admin sahaja.', 'warn');
+function getActiveLedBanner() {
+  const list = state.ledBanners || [];
+  return list.find(b => b.id === state.ledActiveBannerId) || list[0] || null;
+}
+
+function compressUploadedImageFile(file, maxWidth = 1920, quality = 0.86) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca fail gambar.'));
+    reader.onload = () => {
+      const rawUrl = reader.result;
+      if (file.type === 'image/svg+xml') {
+        resolve(rawUrl);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(rawUrl);
+      img.onload = () => {
+        try {
+          const scale = img.width > maxWidth ? (maxWidth / img.width) : 1;
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const outMime = file.type === 'image/png' && (w * h < 1200000) ? 'image/png' : 'image/jpeg';
+          resolve(canvas.toDataURL(outMime, quality));
+        } catch (err) {
+          resolve(rawUrl);
+        }
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function handleLedBannerFilePick(e, previewImgId = 'led-banner-draft-preview', nameLabelId = 'led-banner-draft-name') {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    showToast('Sila pilih fail gambar yang sah (PNG, JPG, WebP atau SVG).', 'error');
     return;
   }
+  compressUploadedImageFile(file, 1920, 0.86).then(dataUrl => {
+    ui.ledDraftBannerDataUrl = dataUrl;
+    ui.ledDraftBannerName = file.name;
+    const prev = document.getElementById(previewImgId);
+    if (prev) {
+      prev.src = dataUrl;
+      prev.classList.remove('hidden');
+    }
+    const lbl = document.getElementById(nameLabelId);
+    if (lbl) lbl.textContent = `✔ Sedia dimuat naik: ${file.name}`;
+    showToast(`Pratonton banner "${file.name}" dimuatkan — klik Simpan Banner.`);
+  }).catch(() => showToast('Gagal memproses gambar banner.', 'error'));
+}
+
+function handleSaveLedBanner(e, fromModal = false) {
+  e.preventDefault();
+  if (!ui.ledDraftBannerDataUrl) {
+    showToast('Sila pilih fail gambar banner (PNG / JPG / WebP) terlebih dahulu.', 'error');
+    return;
+  }
+  const tajuk = (document.getElementById('led-bnr-tajuk')?.value || '').trim();
+  const kategori = document.getElementById('led-bnr-kat')?.value || 'Perasmian';
+  if (!tajuk) {
+    showToast('Sila masukkan tajuk banner majlis.', 'error');
+    return;
+  }
+  const actor = getSsoUser();
+  const newId = `BNR-${String((state.ledBanners || []).length + 1).padStart(2, '0')}-${String(Date.now()).slice(-3)}`;
+  const item = {
+    id: newId,
+    tajuk,
+    kategori,
+    gambar_url: ui.ledDraftBannerDataUrl,
+    dimuat_naik_oleh: actor.nama || 'Operator LED',
+    tarikh: formatNowTime()
+  };
+  if (!Array.isArray(state.ledBanners)) state.ledBanners = [];
+  state.ledBanners.unshift(item);
+  state.ledActiveBannerId = item.id;
+  ui.ledDraftBannerDataUrl = '';
+  ui.ledDraftBannerName = '';
+  recordAudit('OPERATOR_LED', 'MUAT_NAIK_BANNER', `Memuat naik banner LED baharu: "${tajuk}" (${kategori}).`);
+  if (fromModal) {
+    closeModal();
+    ui.ledLayout = 'BANNER';
+    if (ui.ledModeOpen) renderLedOverlay();
+  }
+  renderCurrentPage();
+  showToast(`🖼 Banner "${tajuk}" disimpan & ditetapkan sebagai banner aktif LED!`);
+}
+
+function selectLedBanner(bannerId, openNow = false) {
+  if (!(state.ledBanners || []).some(b => b.id === bannerId)) return;
+  state.ledActiveBannerId = bannerId;
+  if (openNow) {
+    ui.ledLayout = 'BANNER';
+    openLedMode();
+    return;
+  }
+  renderCurrentPage();
+  if (ui.ledModeOpen) renderLedOverlay();
+  const b = getActiveLedBanner();
+  showToast(`🖼 Banner aktif ditukar kepada: ${b?.tajuk || bannerId}`);
+}
+
+function deleteLedBanner(bannerId) {
+  const list = state.ledBanners || [];
+  if (list.length <= 1) {
+    showToast('Sekurang-kurangnya 1 banner majlis perlu dikekalkan.', 'warn');
+    return;
+  }
+  const idx = list.findIndex(b => b.id === bannerId);
+  if (idx < 0) return;
+  const removed = list.splice(idx, 1)[0];
+  if (state.ledActiveBannerId === bannerId) {
+    state.ledActiveBannerId = list[0]?.id || '';
+  }
+  recordAudit('OPERATOR_LED', 'PADAM_BANNER', `Memadam banner LED: "${removed.tajuk}".`);
+  renderCurrentPage();
+  if (ui.ledModeOpen) renderLedOverlay();
+  showToast(`Banner "${removed.tajuk}" dipadam.`, 'warn');
+}
+
+function openQuickUploadLedBannerModal() {
+  ui.ledDraftBannerDataUrl = '';
+  ui.ledDraftBannerName = '';
+  openModal(`
+    <div class="perak-tristripe"></div>
+    <div class="kalumpang-pattern-dark text-white p-5 flex items-center justify-between">
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300">Operator LED · Muat Naik Backdrop Rasmi</div>
+        <h3 class="font-heading font-extrabold text-base">🖼 Muat Naik Banner Majlis (16:9)</h3>
+      </div>
+      <button type="button" onclick="closeModal()" class="p-1 text-slate-300">✕</button>
+    </div>
+    <form onsubmit="handleSaveLedBanner(event, true)" class="p-5 space-y-4">
+      <div class="grid sm:grid-cols-3 gap-3">
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-bold text-slate-700 mb-1">Tajuk Banner / Slaid *</label>
+          <input id="led-bnr-tajuk" required type="text" placeholder="Contoh: Backdrop Majlis Penutupan &amp; Penyampaian Hadiah" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Kategori Majlis</label>
+          <select id="led-bnr-kat" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+            <option value="Perasmian">Perasmian</option>
+            <option value="Rehat">Rehat / Minum Pagi</option>
+            <option value="Penutupan">Penutupan &amp; Hadiah</option>
+            <option value="Umum">Pengumuman / Umum</option>
+          </select>
+        </div>
+      </div>
+      <div class="p-4 rounded-xl border-2 border-dashed border-amber-400 bg-amber-50/50 text-center space-y-2.5">
+        <img id="led-banner-draft-preview" src="" alt="Pratonton Banner" class="hidden w-full aspect-video object-cover rounded-lg border border-slate-300 shadow-sm" />
+        <label class="cursor-pointer inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold transition">
+          <i data-lucide="image-plus" class="w-4 h-4"></i>
+          <span>Pilih Gambar Banner (PNG / JPG / WebP · 16:9)</span>
+          <input type="file" accept="image/*" onchange="handleLedBannerFilePick(event)" class="hidden" />
+        </label>
+        <div id="led-banner-draft-name" class="text-[11px] text-slate-600 font-medium">Disyorkan nisbah 16:9 (1920×1080) untuk ketajaman maksimum di skrin LED Dewan Besar.</div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold">Batal</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] text-xs font-extrabold shadow">Simpan &amp; Papar di LED Sekarang</button>
+      </div>
+    </form>
+  `, 'max-w-xl');
+}
+
+function renderOperatorLedConsole(embeddedInAdmin = false) {
+  if (!hasRole('OPERATOR_LED', 'SUPER_ADMIN')) {
+    return renderSsoGate(
+      'Konsol Kawalan LED Dewan Besar',
+      'Sila log masuk Google SSO sebagai Operator LED Dewan Besar atau Super Admin untuk mengawal paparan LED dan muat naik banner rasmi majlis.',
+      ['operator_led', 'admin']
+    );
+  }
+
+  const banners = state.ledBanners || [];
+  const activeBanner = getActiveLedBanner();
+  const spotVenue = getVenue(ui.ledSpotlightVenueId) || state.venues.find(v => v.isDewanBesar) || state.venues[0];
+
+  return `
+  <div class="space-y-6 view-enter">
+    <!-- HEADER KONSOL OPERATOR LED -->
+    <div class="kalumpang-pattern-dark text-white rounded-2xl overflow-hidden border-2 border-amber-400/70 shadow-xl">
+      <div class="perak-tristripe"></div>
+      <div class="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div class="space-y-1.5">
+          <div class="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-amber-300">
+            <span class="live-dot"></span>
+            <span>${embeddedInAdmin ? 'Super Admin · Pusat Kawalan Siaran &amp; Banner LED' : 'Ruang Khas Operator LED Dewan Besar · Akses Selamat AV'}</span>
+          </div>
+          <h2 class="font-heading text-2xl sm:text-3xl font-extrabold text-white">Kawalan Skrin LED Dewan Besar</h2>
+          <p class="text-xs sm:text-sm text-slate-300 max-w-2xl">
+            Pilih susun atur siaran langsung (<strong>Spotlight 1 Utama + 5 Bawah</strong>, <strong>Grid 6 Live</strong>, <strong>Banner Rasmi Majlis</strong>, atau <strong>Papan Info</strong>) sebelum atau semasa melancarkan skrin penuh LED.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2 shrink-0">
+          <button type="button" onclick="openLedMode()" class="px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] font-extrabold text-sm shadow-lg shadow-amber-500/25 flex items-center gap-2 transition">
+            <i data-lucide="monitor" class="w-5 h-5"></i>
+            <span>📺 Lancar Mod LED Dewan Besar</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1. TETAPAN PANTAS SIARAN LED (SUSUN ATUR, LEBAR JALUR, AUDIO PA, AUTO-TUKAR) -->
+    <div class="grid lg:grid-cols-12 gap-5">
+      <div class="lg:col-span-7 academic-card p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-[#A16207]">Tetapan Awal Skrin LED</span>
+            <h3 class="font-heading font-extrabold text-base text-[#111318]">Mod Paparan &amp; Kawalan AV Dewan Besar</h3>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-[#111318] text-amber-300 font-mono-code text-[11px] font-bold">Aktif: ${esc(ui.ledLayout)}</span>
+        </div>
+
+        <!-- 4 Pilihan Susun Atur -->
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-2">1. Pilih Susun Atur Paparan LED:</label>
+          <div class="grid sm:grid-cols-2 gap-2.5">
+            ${[
+              { id: 'SPOTLIGHT', icon: '★', title: 'Spotlight Utama + 5 Bawah', desc: '1 video besar utama + info pembentang di atas, 5 venue lain di bawah (klik mana-mana untuk naik ke atas).' },
+              { id: 'GRID6', icon: '⊞', title: 'Grid 6 Live Sama Besar (3×2)', desc: 'Papar kesemua 6 venue live serentak dalam dinding video 3×2. Klik mana-mana untuk fokus.' },
+              { id: 'BANNER', icon: '🖼', title: 'Banner Rasmi Majlis (Tanpa Live)', desc: 'Papar gambar backdrop/banner majlis skrin penuh semasa perasmian, rehat atau penutupan.' },
+              { id: 'INFO', icon: '📋', title: 'Papan Info Sahaja (Sandaran)', desc: 'Paparan teks &amp; foto pembentang tanpa strim video (jimat 100% internet jika WiFi perlahan).' }
+            ].map(m => `
+              <button type="button" onclick="ui.ledLayout='${m.id}'; renderCurrentPage();"
+                class="p-3 rounded-xl border-2 text-left transition ${ui.ledLayout === m.id ? 'border-[#111318] bg-amber-50 shadow-sm' : 'border-[#E5E2DA] bg-white hover:border-amber-400'}">
+                <div class="font-heading font-extrabold text-xs text-[#111318] flex items-center gap-1.5">
+                  <span class="px-1.5 py-0.5 rounded bg-[#111318] text-amber-300 text-[10px]">${m.icon}</span>
+                  <span>${m.title}</span>
+                </div>
+                <p class="text-[11px] text-slate-600 mt-1 leading-snug">${m.desc}</p>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Tetapan Venue Utama, Lebar Jalur, Audio & Auto-Tukar -->
+        <div class="grid sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">2. Venue Utama Lalai (Spotlight):</label>
+            <select onchange="ui.ledSpotlightVenueId=this.value; renderCurrentPage();" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+              ${state.venues.map(v => `<option value="${v.venue_id}" ${spotVenue?.venue_id === v.venue_id ? 'selected' : ''}>${v.isDewanBesar ? '★ ' : ''}${esc(v.kod)} — ${esc(v.lokasi)} (${esc(v.kategori_nama)})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">3. Mod Lebar Jalur Internet Dewan:</label>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" onclick="ui.ledBandwidthMode='FULL_6'; renderCurrentPage();" class="py-2 px-2 rounded-xl text-[11px] font-extrabold border transition ${ui.ledBandwidthMode === 'FULL_6' ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">⚡ 6-Live Serentak</button>
+              <button type="button" onclick="ui.ledBandwidthMode='LITE_1'; renderCurrentPage();" class="py-2 px-2 rounded-xl text-[11px] font-extrabold border transition ${ui.ledBandwidthMode === 'LITE_1' ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">🪶 Jimat (1 HD + 5 Kad)</button>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">4. Audio LED (Elak Gema PA Dewan):</label>
+            <button type="button" onclick="ui.ledMuted=!ui.ledMuted; renderCurrentPage();" class="w-full py-2 px-3 rounded-xl text-xs font-extrabold border transition ${ui.ledMuted ? 'bg-emerald-50 text-emerald-900 border-emerald-300' : 'bg-amber-100 text-amber-950 border-amber-400'}">
+              ${ui.ledMuted ? '🔇 SENYAP LALAI (Disyorkan · Guna PA Dewan)' : '🔊 BUNYI LED AKTIF (Bilik Luar V1–V5)'}
+            </button>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">5. Auto-Pusingan Sorotan Venue:</label>
+            <div class="grid grid-cols-3 gap-1.5">
+              ${[0, 30, 60].map(sec => `
+                <button type="button" onclick="setLedAutoRotate(${sec})" class="py-2 px-2 rounded-xl text-[11px] font-extrabold border transition ${ui.ledAutoRotateSec === sec ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-700 border-slate-300'}">
+                  ${sec === 0 ? '🔒 Kunci' : `🔁 ${sec}s`}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2 pt-2">
+          <button type="button" onclick="ui.ledLayout='SPOTLIGHT'; openLedMode();" class="px-4 py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold">★ Lancar Spotlight + 5 Bawah</button>
+          <button type="button" onclick="ui.ledLayout='GRID6'; openLedMode();" class="px-4 py-2.5 rounded-xl bg-white hover:bg-amber-50 border border-slate-300 text-[#111318] text-xs font-extrabold">⊞ Lancar Grid 6 Live</button>
+          <button type="button" onclick="ui.ledLayout='BANNER'; openLedMode();" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#111318] text-xs font-extrabold">🖼 Papar Banner Majlis Sekarang</button>
+        </div>
+      </div>
+
+      <!-- KANAN: BORANG MUAT NAIK BANNER RASMI MAJLIS -->
+      <form onsubmit="handleSaveLedBanner(event, false)" class="lg:col-span-5 academic-card p-5 space-y-3.5 h-fit">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-[#A16207]">Paparan Tanpa Live Video</span>
+          <h3 class="font-heading font-extrabold text-base text-[#111318]">🖼 Muat Naik Banner / Backdrop Majlis</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Gunakan mod Banner apabila tidak mahu memainkan siaran live (contohnya semasa Majlis Perasmian, Rehat, atau Penyampaian Hadiah).</p>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Tajuk Banner / Slaid *</label>
+          <input id="led-bnr-tajuk" required type="text" placeholder="Contoh: Majlis Perasmian Kolokium 2027" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Kategori Majlis</label>
+          <select id="led-bnr-kat" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+            <option value="Perasmian">Perasmian &amp; Selamat Datang</option>
+            <option value="Rehat">Rehat / Minum Pagi</option>
+            <option value="Penutupan">Majlis Penutupan &amp; Hadiah</option>
+            <option value="Umum">Pengumuman / Umum</option>
+          </select>
+        </div>
+        <div class="p-3.5 rounded-xl border-2 border-dashed border-amber-400 bg-amber-50/45 text-center space-y-2">
+          <img id="led-banner-draft-preview" src="${esc(ui.ledDraftBannerDataUrl || '')}" alt="Pratonton Banner" class="${ui.ledDraftBannerDataUrl ? '' : 'hidden'} w-full aspect-video object-cover rounded-lg border border-slate-300" />
+          <label class="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold transition">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+            <span>Pilih Fail Gambar Banner (PNG / JPG / WebP)</span>
+            <input type="file" accept="image/*" onchange="handleLedBannerFilePick(event)" class="hidden" />
+          </label>
+          <div id="led-banner-draft-name" class="text-[11px] text-slate-600">${ui.ledDraftBannerName ? `✔ ${esc(ui.ledDraftBannerName)}` : 'Disyorkan saiz skrin lebar 16:9 (1920×1080).'}</div>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold shadow">
+          + Simpan &amp; Aktifkan Banner Majlis
+        </button>
+      </form>
+    </div>
+
+    <!-- 2. GALERI BANNER RASMI MAJLIS YANG TERSIMPAN -->
+    <div class="academic-card overflow-hidden">
+      <div class="px-5 py-3.5 bg-[#111318] text-white flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="font-heading font-bold text-sm">Galeri Banner Majlis Sedia Papar (${banners.length} Banner)</h3>
+          <p class="text-[11px] text-slate-300">Klik <strong>Papar di LED</strong> pada mana-mana banner untuk terus menayangkannya secara skrin penuh tanpa video live.</p>
+        </div>
+        ${activeBanner ? `<span class="px-2.5 py-1 rounded-full bg-amber-400 text-[#111318] text-[11px] font-extrabold">★ Aktif: ${esc(activeBanner.tajuk)}</span>` : ''}
+      </div>
+      <div class="p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        ${banners.map(b => {
+          const isAct = b.id === activeBanner?.id;
+          return `
+            <div class="rounded-2xl overflow-hidden border-2 transition flex flex-col justify-between ${isAct ? 'border-[#111318] bg-amber-50/40 shadow-md' : 'border-[#E5E2DA] bg-white'}">
+              <div>
+                <div class="relative aspect-video bg-[#0B0E16] overflow-hidden">
+                  <img src="${b.gambar_url}" alt="${esc(b.tajuk)}" class="w-full h-full object-cover" />
+                  <div class="absolute top-2 left-2 flex items-center gap-1.5">
+                    <span class="px-2 py-0.5 rounded-full bg-[#111318]/85 text-amber-300 text-[10px] font-extrabold">${esc(b.kategori)}</span>
+                    ${isAct ? '<span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">★ AKTIF</span>' : ''}
+                  </div>
+                </div>
+                <div class="p-3.5">
+                  <div class="font-heading font-bold text-sm text-[#111318] leading-snug">${esc(b.tajuk)}</div>
+                  <div class="text-[11px] text-slate-500 mt-1">Dimuat naik: ${esc(b.dimuat_naik_oleh || 'SSTP')} · ${esc(b.tarikh || '')}</div>
+                </div>
+              </div>
+              <div class="px-3.5 pb-3.5 flex items-center gap-1.5">
+                <button type="button" onclick="selectLedBanner('${b.id}', true)" class="flex-1 py-2 px-3 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 text-xs font-extrabold transition">
+                  📺 Papar di LED
+                </button>
+                ${!isAct ? `<button type="button" onclick="selectLedBanner('${b.id}', false)" class="px-2.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold">Pilih</button>` : ''}
+                ${banners.length > 1 ? `<button type="button" onclick="deleteLedBanner('${b.id}')" title="Padam banner" class="px-2.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold">✕</button>` : ''}
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+
+// ==========================================================================
+// MOD SKRIN PENUH LED DEWAN BESAR (4 MOD SIARAN: SPOTLIGHT+5 · GRID6 · BANNER · INFO)
+// ==========================================================================
+function openLedMode(presetLayout = null) {
+  if (!hasRole('SUPER_ADMIN', 'OPERATOR_LED')) {
+    showToast('Mod LED Dewan Besar hanya dibenarkan untuk Super Admin dan Operator LED sahaja.', 'warn');
+    return;
+  }
+  if (presetLayout) ui.ledLayout = presetLayout;
+  if (!getVenue(ui.ledSpotlightVenueId)) {
+    const v6 = state.venues.find(v => v.isDewanBesar) || state.venues[0];
+    if (v6) ui.ledSpotlightVenueId = v6.venue_id;
+  }
   ui.ledModeOpen = true;
+  ui.ledControlsHidden = false;
+  ui.ledAutoRotateTick = ui.ledAutoRotateSec || 0;
   const el = document.getElementById('led-overlay');
   el.classList.remove('hidden');
   el.classList.add('flex');
@@ -8889,143 +9307,449 @@ function openLedMode() {
 
 function closeLedMode() {
   ui.ledModeOpen = false;
+  ui.ledControlsHidden = false;
+  if (document.fullscreenElement && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  }
   const el = document.getElementById('led-overlay');
   el.classList.add('hidden');
   el.classList.remove('flex');
+  el.innerHTML = ''; // Hentikan semua iframe YouTube supaya sifar penggunaan CPU/bandwidth selepas tutup!
   document.body.style.overflow = '';
+}
+
+function toggleLedFullscreen() {
+  const el = document.getElementById('led-overlay');
+  if (!el) return;
+  if (!document.fullscreenElement) {
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => showToast('Gunakan kekunci F11 untuk skrin penuh pelayar.', 'warn'));
+    }
+  } else if (document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  }
+}
+
+function setLedSpotlightVenue(venueId, switchToSpotlight = true) {
+  const v = getVenue(venueId);
+  if (!v) return;
+  ui.ledSpotlightVenueId = venueId;
+  if (switchToSpotlight) ui.ledLayout = 'SPOTLIGHT';
+  ui.ledAutoRotateTick = ui.ledAutoRotateSec || 0;
+  renderLedOverlay();
+  showToast(`📺 Pentas Utama LED ditukar ke ${v.kod} (${v.lokasi})!`);
+}
+
+function setLedLayout(layout) {
+  ui.ledLayout = layout;
+  ui.ledAutoRotateTick = ui.ledAutoRotateSec || 0;
+  renderLedOverlay();
+}
+
+function setLedAutoRotate(sec) {
+  ui.ledAutoRotateSec = Number(sec) || 0;
+  ui.ledAutoRotateTick = ui.ledAutoRotateSec;
+  if (ui.ledModeOpen) renderLedOverlay();
+  else renderCurrentPage();
+  showToast(ui.ledAutoRotateSec ? `🔁 Auto-Tukar sorotan LED diaktifkan setiap ${ui.ledAutoRotateSec} saat.` : '🔒 Sorotan venue LED dikunci secara manual.');
+}
+
+function stepLedBanner(delta) {
+  const list = state.ledBanners || [];
+  if (list.length < 2) return;
+  const idx = Math.max(0, list.findIndex(b => b.id === state.ledActiveBannerId));
+  const nextIdx = (idx + delta + list.length) % list.length;
+  state.ledActiveBannerId = list[nextIdx].id;
+  renderLedOverlay();
+}
+
+function tickLedAutoRotate() {
+  if (!ui.ledModeOpen || !ui.ledAutoRotateSec || ui.ledLayout !== 'SPOTLIGHT') return;
+  if (state.venues.length < 2) return;
+  ui.ledAutoRotateTick = (ui.ledAutoRotateTick || ui.ledAutoRotateSec) - 1;
+  const badge = document.getElementById('led-autorotate-countdown');
+  if (badge) badge.textContent = `${Math.max(0, ui.ledAutoRotateTick)}s`;
+  if (ui.ledAutoRotateTick <= 0) {
+    const idx = state.venues.findIndex(v => v.venue_id === ui.ledSpotlightVenueId);
+    const nextV = state.venues[(idx + 1) % state.venues.length];
+    ui.ledSpotlightVenueId = nextV.venue_id;
+    ui.ledAutoRotateTick = ui.ledAutoRotateSec;
+    renderLedOverlay();
+  }
 }
 
 function renderLedOverlay() {
   const el = document.getElementById('led-overlay');
   if (!el || !ui.ledModeOpen) return;
 
-  const v6 = state.venues.find(v => v.isDewanBesar) || state.venues[0];
-  const p6 = v6 && v6.peserta_semasa_id ? getPeserta(v6.peserta_semasa_id) : null;
-  const p6Next = v6 && v6.peserta_seterusnya_id ? getPeserta(v6.peserta_seterusnya_id) : null;
-  const others = state.venues.filter(v => v.venue_id !== v6?.venue_id);
+  const spotV = getVenue(ui.ledSpotlightVenueId) || state.venues.find(v => v.isDewanBesar) || state.venues[0];
+  const spotP = spotV && spotV.peserta_semasa_id ? getPeserta(spotV.peserta_semasa_id) : null;
+  const spotNext = spotV && spotV.peserta_seterusnya_id ? getPeserta(spotV.peserta_seterusnya_id) : null;
+  const others = state.venues.filter(v => v.venue_id !== spotV?.venue_id);
+  const activeBanner = getActiveLedBanner();
+  const banners = state.ledBanners || [];
   const tickerItems = state.news.filter(n => n.papar_ticker_led);
   const tickerText = tickerItems.map(n => `✦ [${esc(n.kategori)}] ${esc(n.tajuk)} — ${esc(n.ringkasan)}`).join('     •     ');
+  const showTicker = ui.ledLayout !== 'BANNER' || ui.ledBannerShowTicker;
+  const spotHasRealYt = spotV && spotV.status_venue === 'LIVE' && isRealYoutubeId(spotV.youtube_live_id);
 
   el.innerHTML = `
     <div class="perak-tristripe shrink-0"></div>
-    <div class="px-6 sm:px-10 py-4 border-b border-amber-400/25 bg-[#0B0E16]/90 flex flex-wrap items-center justify-between gap-4 shrink-0">
-      <div class="flex items-center gap-4">
-        <div class="w-12 h-12 rounded-2xl bg-amber-400/10 border border-amber-400/50 flex items-center justify-center">
-          ${KALUMPANG_SVG(34, '#FACC15')}
-        </div>
-        <div>
-          <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-amber-300">
-            <span class="perak-flag-mini"><span></span><span></span><span></span></span>
-            <span>${esc(state.edisiAktif.nama_program)} (${esc(state.edisiAktif.tahun)}) · PAPARAN LANGSUNG VENUE</span>
-          </div>
-          <h2 class="font-heading font-extrabold text-base sm:text-xl text-white leading-snug mt-0.5">
-            ${esc(state.edisiAktif.anjuran)}
-          </h2>
-          <div class="text-xs text-slate-300">${esc(state.edisiAktif.dikuasakan_oleh)}</div>
-        </div>
-      </div>
 
-      <div class="flex items-center gap-5">
-        <div class="text-right">
-          <div id="led-digital-clock" class="font-mono-code text-2xl sm:text-3xl font-extrabold text-amber-300 leading-none">--:--:--</div>
-          <div class="text-[11px] text-slate-400 mt-1">Auto-segar 15s · ${esc(state.edisiAktif.tarikh)}</div>
-        </div>
-        <div class="hidden sm:flex items-center gap-2.5 bg-white/5 border border-white/15 rounded-xl p-2 pr-3">
-          <div class="w-14 h-14 bg-white rounded-lg p-1 flex items-center justify-center overflow-hidden">${MOCK_QR_SVG('LIVE')}</div>
-          <div class="text-[10px] leading-tight text-slate-300">
-            <div class="font-bold text-amber-300 uppercase">Imbas QR</div>
-            <div>Daftar Hadir &amp;</div>
-            <div>Tonton Live</div>
+    <!-- BAR KAWALAN OPERATOR LED (BOLEH DISOROK DALAM MOD BERSIH) -->
+    ${ui.ledControlsHidden ? `
+      <button type="button" onclick="ui.ledControlsHidden=false; renderLedOverlay();" title="Buka semula bar kawalan Operator LED"
+        class="fixed top-3 right-3 z-[85] px-3 py-1.5 rounded-xl bg-black/65 hover:bg-amber-400 hover:text-[#111318] border border-amber-400/50 text-amber-300 text-xs font-extrabold backdrop-blur-sm transition">
+        ⚙ Kawalan LED
+      </button>
+    ` : `
+      <div id="led-top-bar" class="px-4 sm:px-7 py-2.5 border-b border-amber-400/25 bg-[#0B0E16]/95 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <!-- Identiti Program -->
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-amber-400/10 border border-amber-400/50 flex items-center justify-center shrink-0">
+            ${KALUMPANG_SVG(28, '#FACC15')}
           </div>
-        </div>
-        <button onclick="closeLedMode()" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-red-600 text-white text-xs font-bold border border-white/20 transition">✕ Keluar LED</button>
-      </div>
-    </div>
-
-    <div class="flex-1 px-6 sm:px-10 py-5 flex flex-col justify-center gap-5 max-w-[1700px] w-full mx-auto">
-      <!-- SPOTLIGHT VENUE 6 DEWAN BESAR (DENGAN GAMBAR PEMBENTANG) -->
-      <div class="rounded-2xl bg-[#121621]/95 border-2 border-amber-400/80 shadow-2xl overflow-hidden relative">
-        <div class="absolute right-8 top-1/2 -translate-y-1/2 opacity-10 pointer-events-none">${KALUMPANG_SVG(210, '#FACC15')}</div>
-        <div class="flex">
-          <div class="perak-tristripe-vertical shrink-0"></div>
-          <div class="p-6 sm:p-7 flex-1 grid lg:grid-cols-12 gap-6 items-center relative z-10">
-            <div class="lg:col-span-8 flex items-start gap-5">
-              ${p6 ? getAvatarHtml(p6, 'w-20 h-20 sm:w-24 sm:h-24') : ''}
-              <div class="space-y-2.5 min-w-0">
-                <div class="flex flex-wrap items-center gap-3">
-                  <span class="px-3.5 py-1 rounded-full bg-amber-400 text-[#111318] font-extrabold text-xs sm:text-sm">★ ${esc(v6.kod)} · DEWAN BESAR · ${esc(v6.kategori_nama.toUpperCase())}</span>
-                  <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs sm:text-sm font-bold ${v6.status_pembentangan === 'MEMBENTANG' ? 'bg-red-600 text-white' : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'}">
-                    ${v6.status_pembentangan === 'MEMBENTANG' ? '<span class="w-2.5 h-2.5 rounded-full bg-white animate-pulse"></span> SEDANG MEMBENTANG' : esc(v6.status_pembentangan.replace('_', ' '))}
-                  </span>
-                  ${renderStageTimerBadgeHtml(v6.venue_id, true)}
-                </div>
-                <h3 class="font-heading font-extrabold text-xl sm:text-3xl text-white leading-tight">${p6 ? esc(p6.tajuk) : 'Sesi Rehat / Persediaan Dewan Besar'}</h3>
-                <p class="text-base sm:text-lg text-amber-300 font-bold">${p6 ? `${esc(p6.nama_ketua)} <span class="text-slate-300 font-medium">· ${esc(p6.organisasi)}</span>` : ''}</p>
-                ${p6 ? `<p class="text-sm text-slate-300">${esc(p6.butiran_led)}</p>` : ''}
-              </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">
+              <span class="perak-flag-mini"><span></span><span></span><span></span></span>
+              <span class="truncate">${esc(state.edisiAktif.nama_program)} (${esc(state.edisiAktif.tahun)}) · MOD LED DEWAN BESAR</span>
             </div>
-            <div class="lg:col-span-4 bg-white/5 border border-white/10 rounded-2xl p-5 space-y-2">
-              <div class="text-xs font-bold uppercase tracking-wider text-amber-300">Giliran Seterusnya (Dewan Besar)</div>
-              <div class="font-heading font-bold text-lg text-white">${p6Next ? esc(p6Next.nama_ketua) : 'Tamat Sesi Slot Ini'}</div>
-              <div class="text-sm text-slate-300 line-clamp-2">${p6Next ? esc(p6Next.tajuk) : ''}</div>
-              <div class="pt-2 border-t border-white/10 text-xs text-amber-200">
-                📋 ${esc((v6.aturcara || []).find(a => a.status === 'SEMASA')?.perkara || '')}
-              </div>
-            </div>
+            <div class="font-heading font-extrabold text-xs sm:text-sm text-white truncate">${esc(state.edisiAktif.anjuran)}</div>
           </div>
         </div>
-      </div>
 
-      <!-- GRID VENUE 1 - VENUE 5 -->
-      <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        ${others.map(v => {
+        <!-- Bar 4 Mod Siaran & Kawalan Broadcast Operator -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <div class="inline-flex items-center rounded-xl bg-white/5 border border-white/15 p-0.5 gap-0.5">
+            ${[
+              { id: 'SPOTLIGHT', label: '★ Spotlight + 5' },
+              { id: 'GRID6', label: '⊞ Grid 6' },
+              { id: 'BANNER', label: '🖼 Banner Majlis' },
+              { id: 'INFO', label: '📋 Info' }
+            ].map(tab => `
+              <button type="button" onclick="setLedLayout('${tab.id}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition ${ui.ledLayout === tab.id ? 'bg-amber-400 text-[#111318] shadow' : 'text-slate-200 hover:bg-white/10'}">
+                ${tab.label}
+              </button>
+            `).join('')}
+          </div>
+
+          ${ui.ledLayout === 'SPOTLIGHT' || ui.ledLayout === 'GRID6' ? `
+            <button type="button" onclick="ui.ledBandwidthMode = ui.ledBandwidthMode==='FULL_6' ? 'LITE_1' : 'FULL_6'; renderLedOverlay();" title="Tukar antara 6 video live serentak atau Mod Jimat Data"
+              class="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition ${ui.ledBandwidthMode === 'FULL_6' ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' : 'bg-sky-500/20 border-sky-400/50 text-sky-200'}">
+              ${ui.ledBandwidthMode === 'FULL_6' ? '⚡ 6-Live' : '🪶 Jimat Data'}
+            </button>
+          ` : ''}
+
+          ${ui.ledLayout === 'SPOTLIGHT' ? `
+            <button type="button" onclick="ui.ledMuted=!ui.ledMuted; renderLedOverlay();" title="Lalai senyap untuk elak gema PA sistem dewan"
+              class="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition ${ui.ledMuted ? 'bg-white/10 border-white/20 text-slate-200' : 'bg-red-600 border-red-400 text-white'}">
+              ${ui.ledMuted ? '🔇 Senyap (PA)' : '🔊 Bunyi LED'}
+            </button>
+            <button type="button" onclick="setLedAutoRotate(ui.ledAutoRotateSec===0 ? 30 : ui.ledAutoRotateSec===30 ? 60 : 0)" title="Togol Auto-Pusingan sorotan venue"
+              class="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition ${ui.ledAutoRotateSec ? 'bg-amber-400/20 border-amber-400/60 text-amber-300' : 'bg-white/10 border-white/20 text-slate-300'}">
+              ${ui.ledAutoRotateSec ? `🔁 Auto <span id="led-autorotate-countdown">${ui.ledAutoRotateTick}s</span>` : '🔒 Kunci'}
+            </button>
+          ` : ''}
+
+          ${ui.ledLayout === 'BANNER' ? `
+            <select onchange="selectLedBanner(this.value, false)" class="px-2.5 py-1.5 rounded-lg bg-[#161B26] border border-amber-400/50 text-amber-200 text-[11px] font-bold max-w-[190px]">
+              ${banners.map(b => `<option value="${b.id}" ${b.id === activeBanner?.id ? 'selected' : ''}>${esc(b.tajuk)}</option>`).join('')}
+            </select>
+            <button type="button" onclick="openQuickUploadLedBannerModal()" class="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#111318] text-[11px] font-extrabold">+ Upload Banner</button>
+            <button type="button" onclick="ui.ledBannerFit = ui.ledBannerFit==='cover' ? 'contain' : 'cover'; renderLedOverlay();" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 text-[11px] font-bold">
+              ${ui.ledBannerFit === 'cover' ? '↔ Penuh (Cover)' : '⬜ Muat (Contain)'}
+            </button>
+            <button type="button" onclick="ui.ledBannerShowTicker=!ui.ledBannerShowTicker; renderLedOverlay();" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 text-[11px] font-bold">
+              ${ui.ledBannerShowTicker ? '📰 Ticker: ON' : '📰 Ticker: OFF'}
+            </button>
+          ` : ''}
+
+          <div class="hidden xl:block text-right px-2 border-l border-white/15">
+            <div id="led-digital-clock" class="font-mono-code text-lg font-extrabold text-amber-300 leading-none">--:--:--</div>
+          </div>
+
+          <button type="button" onclick="ui.ledControlsHidden=true; renderLedOverlay();" title="Sembunyikan bar kawalan untuk paparan bersih" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 text-[11px] font-bold">👁 Bersih</button>
+          <button type="button" onclick="toggleLedFullscreen()" title="Skrin Penuh Sebenar (Fullscreen)" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-amber-400 hover:text-[#111318] text-amber-300 text-[11px] font-bold">⛶ Skrin Penuh</button>
+          <button type="button" onclick="closeLedMode()" class="px-3 py-1.5 rounded-lg bg-red-600/80 hover:bg-red-600 text-white text-[11px] font-extrabold transition">✕ Keluar</button>
+        </div>
+      </div>
+    `}
+
+    <!-- KANDUNGAN UTAMA LED MENGIKUT MOD SIARAN -->
+    ${ui.ledLayout === 'BANNER' ? `
+      <!-- MOD 3: PAPARAN BANNER RASMI MAJLIS (TANPA LIVE VIDEO · 0 BANDWIDTH) -->
+      <div class="flex-1 relative bg-[#07090F] flex items-center justify-center overflow-hidden min-h-0">
+        ${activeBanner ? `
+          <img id="led-active-banner-img" src="${activeBanner.gambar_url}" alt="${esc(activeBanner.tajuk)}"
+            class="w-full h-full ${ui.ledBannerFit === 'contain' ? 'object-contain' : 'object-cover'} select-none" />
+          ${ui.ledBannerShowClock ? `
+            <div class="absolute top-4 right-5 px-4 py-2 rounded-2xl bg-[#0B0E16]/75 border border-amber-400/50 backdrop-blur-md text-right shadow-2xl">
+              <div id="led-digital-clock" class="font-mono-code text-2xl sm:text-3xl font-extrabold text-amber-300 leading-none">--:--:--</div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-300 mt-1">${esc(state.edisiAktif.tarikh)}</div>
+            </div>
+          ` : ''}
+          ${banners.length > 1 && !ui.ledControlsHidden ? `
+            <button type="button" onclick="stepLedBanner(-1)" title="Banner Sebelumnya" class="absolute left-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/60 hover:bg-amber-400 hover:text-[#111318] border border-white/25 text-white text-lg font-extrabold transition">‹</button>
+            <button type="button" onclick="stepLedBanner(1)" title="Banner Seterusnya" class="absolute right-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/60 hover:bg-amber-400 hover:text-[#111318] border border-white/25 text-white text-lg font-extrabold transition">›</button>
+          ` : ''}
+        ` : `
+          <div class="text-center text-white space-y-3 p-8">
+            <div class="text-4xl">🖼</div>
+            <div class="font-heading font-extrabold text-xl">Tiada Banner Majlis Dimuat Naik</div>
+            <button type="button" onclick="openQuickUploadLedBannerModal()" class="px-5 py-2.5 rounded-xl bg-amber-400 text-[#111318] font-extrabold text-xs">+ Muat Naik Banner Majlis Sekarang</button>
+          </div>
+        `}
+      </div>
+    ` : ui.ledLayout === 'GRID6' ? `
+      <!-- MOD 2: DINDING VIDEO GRID 6 VENUE LIVE SAMA BESAR (3×2) -->
+      <div class="flex-1 px-4 sm:px-6 py-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5 max-w-[1800px] w-full mx-auto min-h-0 overflow-y-auto items-stretch">
+        ${state.venues.map(v => {
           const p = v.peserta_semasa_id ? getPeserta(v.peserta_semasa_id) : null;
-          const pNext = v.peserta_seterusnya_id ? getPeserta(v.peserta_seterusnya_id) : null;
+          const isLive = v.status_venue === 'LIVE' && isRealYoutubeId(v.youtube_live_id);
+          const thumb = getYoutubeThumbUrl(v.youtube_live_id);
+          const isSpot = v.venue_id === spotV?.venue_id;
           return `
-            <div class="rounded-2xl bg-[#121621]/95 border ${v.status_pembentangan === 'MEMBENTANG' ? 'border-red-500/50' : 'border-slate-700'} p-4 flex flex-col justify-between gap-3">
-              <div class="space-y-2.5">
-                <div class="flex items-center justify-between gap-1">
-                  <span class="font-mono-code text-xs font-extrabold text-amber-300">${esc(v.kod)}</span>
-                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${v.status_pembentangan === 'MEMBENTANG' ? 'bg-red-600 text-white' : v.status_pembentangan === 'SOAL_JAWAB' ? 'bg-amber-400 text-[#111318]' : 'bg-slate-700 text-slate-300'}">
-                    ${v.status_pembentangan === 'MEMBENTANG' ? '● BENTANG' : v.status_pembentangan === 'SOAL_JAWAB' ? '💬 Q&A' : '⏸ REHAT'}
-                  </span>
-                </div>
-                <div class="flex items-center gap-2.5">
-                  ${p ? getAvatarHtml(p, 'w-10 h-10') : ''}
-                  <div class="min-w-0">
-                    <div class="text-xs font-bold text-amber-200 truncate">${p ? esc(p.nama_ketua) : 'Sesi Rehat'}</div>
-                    <div class="text-[10px] text-slate-400 truncate">${p ? esc(p.organisasi) : esc(v.lokasi)}</div>
+            <div onclick="setLedSpotlightVenue('${v.venue_id}', true)"
+              class="rounded-2xl overflow-hidden bg-[#121621] border-2 ${isSpot ? 'border-amber-400 shadow-lg shadow-amber-500/20' : 'border-slate-700 hover:border-amber-400'} cursor-pointer group flex flex-col">
+              <div class="relative flex-1 min-h-[165px] bg-black overflow-hidden">
+                ${isLive && ui.ledBandwidthMode === 'FULL_6' ? `
+                  <iframe class="absolute inset-0 w-full h-full border-0 pointer-events-none"
+                    src="${buildYoutubeEmbedUrl(v.youtube_live_id, { autoplay: true, muted: true, controls: false, loop: true })}"
+                    title="LED Grid ${esc(v.nama)}"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                ` : thumb ? `
+                  <img src="${thumb}" alt="${esc(v.nama)}" class="absolute inset-0 w-full h-full object-cover opacity-75 group-hover:scale-105 transition duration-500" />
+                ` : `<div class="video-stage-sim absolute inset-0"></div>`}
+                <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/10 to-black/55 p-3 flex flex-col justify-between z-10">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-[#111318] font-mono-code text-[11px] font-extrabold">${v.isDewanBesar ? '★ ' : ''}${esc(v.kod)}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${v.status_pembentangan === 'MEMBENTANG' ? 'bg-red-600 text-white' : 'bg-amber-500/85 text-[#111318]'}">
+                      ${v.status_pembentangan === 'MEMBENTANG' ? '● LIVE' : esc(v.status_pembentangan.replace('_', ' '))}
+                    </span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      ${p ? getAvatarHtml(p, 'w-9 h-9 shrink-0') : ''}
+                      <div class="min-w-0">
+                        <div class="font-heading font-bold text-xs text-white line-clamp-1">${p ? esc(p.tajuk) : 'Sesi Rehat Sementara'}</div>
+                        <div class="text-[11px] text-amber-200 truncate">${p ? esc(p.nama_ketua) : esc(v.lokasi)}</div>
+                      </div>
+                    </div>
+                    <span class="px-2 py-1 rounded-lg bg-black/75 group-hover:bg-amber-400 group-hover:text-[#111318] text-amber-300 text-[10px] font-extrabold shrink-0 transition">▲ Utama</span>
                   </div>
                 </div>
-                <h4 class="font-heading font-bold text-xs sm:text-sm text-white leading-snug line-clamp-3">${p ? esc(p.tajuk) : 'Sesi Rehat Sementara'}</h4>
-              </div>
-              <div class="pt-2 border-t border-white/10 text-[11px] text-slate-300 truncate">
-                <span class="text-amber-300 font-bold">Seterusnya:</span> ${pNext ? esc(pNext.nama_ketua) : 'Tamat'}
               </div>
             </div>`;
         }).join('')}
       </div>
-    </div>
+    ` : ui.ledLayout === 'INFO' ? `
+      <!-- MOD 4: PAPAN INFO SAHAJA (SANDARAN KECEMASAN TANPA VIDEO LIVE) -->
+      <div class="flex-1 px-6 sm:px-10 py-5 flex flex-col justify-center gap-5 max-w-[1700px] w-full mx-auto overflow-y-auto">
+        <div class="rounded-2xl bg-[#121621]/95 border-2 border-amber-400/80 shadow-2xl overflow-hidden relative">
+          <div class="absolute right-8 top-1/2 -translate-y-1/2 opacity-10 pointer-events-none">${KALUMPANG_SVG(210, '#FACC15')}</div>
+          <div class="flex">
+            <div class="perak-tristripe-vertical shrink-0"></div>
+            <div class="p-6 sm:p-7 flex-1 grid lg:grid-cols-12 gap-6 items-center relative z-10">
+              <div class="lg:col-span-8 flex items-start gap-5">
+                ${spotP ? getAvatarHtml(spotP, 'w-20 h-20 sm:w-24 sm:h-24') : ''}
+                <div class="space-y-2.5 min-w-0">
+                  <div class="flex flex-wrap items-center gap-3">
+                    <span class="px-3.5 py-1 rounded-full bg-amber-400 text-[#111318] font-extrabold text-xs sm:text-sm">★ ${esc(spotV.kod)} · ${esc(spotV.lokasi.toUpperCase())} · ${esc(spotV.kategori_nama.toUpperCase())}</span>
+                    <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs sm:text-sm font-bold ${spotV.status_pembentangan === 'MEMBENTANG' ? 'bg-red-600 text-white' : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'}">
+                      ${spotV.status_pembentangan === 'MEMBENTANG' ? '<span class="w-2.5 h-2.5 rounded-full bg-white animate-pulse"></span> SEDANG MEMBENTANG' : esc(spotV.status_pembentangan.replace('_', ' '))}
+                    </span>
+                    ${renderStageTimerBadgeHtml(spotV.venue_id, true)}
+                  </div>
+                  <h3 class="font-heading font-extrabold text-xl sm:text-3xl text-white leading-tight">${spotP ? esc(spotP.tajuk) : 'Sesi Rehat / Persediaan Dewan Besar'}</h3>
+                  <p class="text-base sm:text-lg text-amber-300 font-bold">${spotP ? `${esc(spotP.nama_ketua)} <span class="text-slate-300 font-medium">· ${esc(spotP.organisasi)}</span>` : ''}</p>
+                  ${spotP ? `<p class="text-sm text-slate-300">${esc(spotP.butiran_led)}</p>` : ''}
+                </div>
+              </div>
+              <div class="lg:col-span-4 bg-white/5 border border-white/10 rounded-2xl p-5 space-y-2">
+                <div class="text-xs font-bold uppercase tracking-wider text-amber-300">Giliran Seterusnya (${esc(spotV.kod)})</div>
+                <div class="font-heading font-bold text-lg text-white">${spotNext ? esc(spotNext.nama_ketua) : 'Tamat Sesi Slot Ini'}</div>
+                <div class="text-sm text-slate-300 line-clamp-2">${spotNext ? esc(spotNext.tajuk) : ''}</div>
+                <div class="pt-2 border-t border-white/10 text-xs text-amber-200">
+                  📋 ${esc((spotV.aturcara || []).find(a => a.status === 'SEMASA')?.perkara || '')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
 
-    <div class="bg-[#111318] border-t-2 border-amber-400 flex items-center overflow-hidden shrink-0">
-      <div class="px-4 py-3 bg-amber-400 text-[#111318] font-heading font-extrabold text-xs sm:text-sm uppercase tracking-wider shrink-0 flex items-center gap-2 z-10">
-        ${KALUMPANG_SVG(18, '#111318')}
-        <span>NEWS HARIAN</span>
-      </div>
-      <div class="flex-1 overflow-hidden py-3">
-        <div class="ticker-track text-sm sm:text-base font-medium text-white">
-          <span class="pr-16">${tickerText}</span>
-          <span class="pr-16">${tickerText}</span>
+        <div class="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          ${others.map(v => {
+            const p = v.peserta_semasa_id ? getPeserta(v.peserta_semasa_id) : null;
+            const pNext = v.peserta_seterusnya_id ? getPeserta(v.peserta_seterusnya_id) : null;
+            return `
+              <div onclick="setLedSpotlightVenue('${v.venue_id}', false)" class="cursor-pointer rounded-2xl bg-[#121621]/95 border ${v.status_pembentangan === 'MEMBENTANG' ? 'border-red-500/50 hover:border-amber-400' : 'border-slate-700 hover:border-amber-400'} p-4 flex flex-col justify-between gap-3 transition">
+                <div class="space-y-2.5">
+                  <div class="flex items-center justify-between gap-1">
+                    <span class="font-mono-code text-xs font-extrabold text-amber-300">${esc(v.kod)}</span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${v.status_pembentangan === 'MEMBENTANG' ? 'bg-red-600 text-white' : v.status_pembentangan === 'SOAL_JAWAB' ? 'bg-amber-400 text-[#111318]' : 'bg-slate-700 text-slate-300'}">
+                      ${v.status_pembentangan === 'MEMBENTANG' ? '● BENTANG' : v.status_pembentangan === 'SOAL_JAWAB' ? '💬 Q&A' : '⏸ REHAT'}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-2.5">
+                    ${p ? getAvatarHtml(p, 'w-10 h-10') : ''}
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-amber-200 truncate">${p ? esc(p.nama_ketua) : 'Sesi Rehat'}</div>
+                      <div class="text-[10px] text-slate-400 truncate">${p ? esc(p.organisasi) : esc(v.lokasi)}</div>
+                    </div>
+                  </div>
+                  <h4 class="font-heading font-bold text-xs sm:text-sm text-white leading-snug line-clamp-3">${p ? esc(p.tajuk) : 'Sesi Rehat Sementara'}</h4>
+                </div>
+                <div class="pt-2 border-t border-white/10 text-[11px] text-slate-300 truncate">
+                  <span class="text-amber-300 font-bold">Seterusnya:</span> ${pNext ? esc(pNext.nama_ketua) : 'Tamat'}
+                </div>
+              </div>`;
+          }).join('')}
         </div>
       </div>
-    </div>
+    ` : `
+      <!-- MOD 1 (LALAI): SPOTLIGHT VIDEO LIVE UTAMA DI ATAS + JALUR 5 VENUE LIVE DI BAWAH -->
+      <div class="flex-1 px-4 sm:px-6 py-3 flex flex-col gap-3 max-w-[1800px] w-full mx-auto min-h-0 overflow-y-auto">
+        <!-- BAHAGIAN ATAS (~70%): PENTAS UTAMA SPOTLIGHT (VIDEO 16:9 + INFO PEMBENTANG) -->
+        <div id="led-spotlight-stage" class="rounded-2xl bg-[#121621]/95 border-2 border-amber-400/90 shadow-2xl overflow-hidden grid lg:grid-cols-12 flex-1 min-h-[290px]">
+          <!-- KIRI (8/12): PEMAIN VIDEO YOUTUBE LIVE UTAMA -->
+          <div class="lg:col-span-8 relative bg-black min-h-[220px] sm:min-h-[320px] overflow-hidden">
+            ${spotHasRealYt ? `
+              <iframe
+                id="led-spotlight-iframe"
+                class="absolute inset-0 w-full h-full border-0"
+                src="${buildYoutubeEmbedUrl(spotV.youtube_live_id, { autoplay: true, muted: ui.ledMuted, controls: true, loop: true })}"
+                title="Siaran Utama LED ${esc(spotV.nama)}"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allowfullscreen></iframe>
+            ` : `
+              <div class="video-stage-sim absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-white">
+                <div class="text-3xl mb-2">⏸</div>
+                <div class="font-heading font-extrabold text-lg">${esc(spotV.nama)} sedang berehat</div>
+              </div>
+            `}
+            <!-- Lencana Atas Kiri Video Utama -->
+            <div class="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
+              <span class="px-3 py-1 rounded-full bg-amber-400 text-[#111318] font-extrabold text-xs shadow-lg">
+                ${spotV.isDewanBesar ? '★ ' : ''}${esc(spotV.kod)} · ${esc(spotV.lokasi.toUpperCase())}
+              </span>
+              <span class="px-2.5 py-1 rounded-full bg-red-600/95 text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow">
+                <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span> LIVE UTAMA
+              </span>
+              ${renderStageTimerBadgeHtml(spotV.venue_id, true)}
+            </div>
+          </div>
+
+          <!-- KANAN (4/12): INFO PEMBENTANG SEMASA + SETERUSNYA + QR TONTON TELEFON -->
+          <div class="lg:col-span-4 p-4 sm:p-5 bg-gradient-to-b from-[#151A27] to-[#0D1018] border-t lg:border-t-0 lg:border-l border-amber-400/30 flex flex-col justify-between gap-3">
+            <div class="space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">${esc(spotV.kategori_nama)}</span>
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${spotV.status_pembentangan === 'MEMBENTANG' ? 'bg-red-600 text-white' : 'bg-amber-400 text-[#111318]'}">
+                  ${spotV.status_pembentangan === 'MEMBENTANG' ? '● SEDANG BENTANG' : esc(spotV.status_pembentangan.replace('_', ' '))}
+                </span>
+              </div>
+
+              <div class="flex items-start gap-3">
+                ${spotP ? getAvatarHtml(spotP, 'w-14 h-14 sm:w-16 sm:h-16 shrink-0') : ''}
+                <div class="min-w-0">
+                  <div class="font-mono-code text-[11px] font-bold text-amber-300">${spotP ? esc(spotP.peserta_id) : 'SESI REHAT'}</div>
+                  <div class="font-heading font-extrabold text-sm sm:text-base text-white leading-snug mt-0.5">${spotP ? esc(spotP.nama_ketua) : 'Menunggu Pembentang'}</div>
+                  <div class="text-xs text-slate-300 mt-0.5">${spotP ? esc(spotP.organisasi) : esc(spotV.lokasi)}</div>
+                </div>
+              </div>
+
+              <h3 class="font-heading font-extrabold text-base sm:text-lg text-white leading-snug line-clamp-3">
+                ${spotP ? esc(spotP.tajuk) : 'Sesi Rehat / Pertukaran Pembentang'}
+              </h3>
+              ${spotP ? `<p class="text-xs text-slate-300 leading-relaxed line-clamp-2">${esc(spotP.butiran_led)}</p>` : ''}
+            </div>
+
+            <div class="space-y-2.5 pt-2 border-t border-white/10">
+              <div class="p-2.5 rounded-xl bg-white/5 border border-white/10 text-xs">
+                <div class="text-[10px] font-bold uppercase text-amber-300">Seterusnya di ${esc(spotV.kod)}:</div>
+                <div class="font-bold text-white truncate mt-0.5">${spotNext ? `${esc(spotNext.nama_ketua)} — ${esc(spotNext.tajuk)}` : 'Tamat Sesi Slot Ini'}</div>
+              </div>
+              <div class="flex items-center justify-between gap-3 bg-white/5 border border-amber-400/25 rounded-xl p-2.5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-12 h-12 bg-white rounded-lg p-0.5 flex items-center justify-center overflow-hidden shrink-0">${MOCK_QR_SVG(spotV.venue_id)}</div>
+                  <div class="text-[11px] leading-tight text-slate-300">
+                    <div class="font-extrabold text-amber-300">IMBAS QR PORTAL</div>
+                    <div>Daftar Hadir &amp; Tonton di Telefon</div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">👁 ${spotV.penonton} penonton online</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BAHAGIAN BAWAH (~25%): JALUR 5 VENUE LIVE LAIN (KLIK MANA-MANA -> TERUS NAIK KE UTAMA!) -->
+        <div id="led-bottom-strip" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 shrink-0">
+          ${others.map(v => {
+            const p = v.peserta_semasa_id ? getPeserta(v.peserta_semasa_id) : null;
+            const isLive = v.status_venue === 'LIVE' && isRealYoutubeId(v.youtube_live_id);
+            const thumb = getYoutubeThumbUrl(v.youtube_live_id);
+            return `
+              <button type="button" onclick="setLedSpotlightVenue('${v.venue_id}', true)"
+                class="text-left rounded-xl overflow-hidden bg-[#121621] border-2 border-slate-700 hover:border-amber-400 transition group flex flex-col focus:outline-none">
+                <div class="relative aspect-video w-full bg-black overflow-hidden">
+                  ${isLive && ui.ledBandwidthMode === 'FULL_6' ? `
+                    <iframe class="absolute inset-0 w-full h-full border-0 pointer-events-none"
+                      src="${buildYoutubeEmbedUrl(v.youtube_live_id, { autoplay: true, muted: true, controls: false, loop: true })}"
+                      title="Jalur LED ${esc(v.nama)}"
+                      loading="lazy"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                      referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                  ` : thumb ? `
+                    <img src="${thumb}" alt="${esc(v.nama)}" class="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition duration-300" />
+                  ` : `<div class="video-stage-sim absolute inset-0"></div>`}
+                  <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/10 to-black/55 p-2 flex flex-col justify-between z-10">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="px-1.5 py-0.5 rounded bg-[#111318]/90 text-amber-300 font-mono-code text-[10px] font-extrabold">${v.isDewanBesar ? '★ ' : ''}${esc(v.kod)}</span>
+                      <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${v.status_pembentangan === 'MEMBENTANG' ? 'bg-red-600 text-white' : 'bg-amber-400 text-[#111318]'}">
+                        ${v.status_pembentangan === 'MEMBENTANG' ? '● LIVE' : '💬 Q&A'}
+                      </span>
+                    </div>
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="text-[10px] font-bold text-white truncate">${p ? esc(p.nama_ketua) : esc(v.lokasi)}</span>
+                      <span class="px-1.5 py-0.5 rounded bg-amber-400 text-[#111318] text-[9px] font-extrabold opacity-85 group-hover:opacity-100 shrink-0">▲ Utama</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="px-2.5 py-1.5 bg-[#0D1018] border-t border-white/10">
+                  <div class="text-[10px] font-bold text-slate-200 truncate">${p ? esc(p.tajuk) : esc(v.nama)}</div>
+                </div>
+              </button>`;
+          }).join('')}
+        </div>
+      </div>
+    `}
+
+    <!-- NEWS TICKER HARIAN (BOLEH DITOGOL DALAM MOD BANNER) -->
+    ${showTicker ? `
+      <div class="bg-[#111318] border-t-2 border-amber-400 flex items-center overflow-hidden shrink-0">
+        <div class="px-4 py-2.5 bg-amber-400 text-[#111318] font-heading font-extrabold text-xs sm:text-sm uppercase tracking-wider shrink-0 flex items-center gap-2 z-10">
+          ${KALUMPANG_SVG(16, '#111318')}
+          <span>NEWS HARIAN</span>
+        </div>
+        <div class="flex-1 overflow-hidden py-2.5">
+          <div class="ticker-track text-xs sm:text-sm font-medium text-white">
+            <span class="pr-16">${tickerText}</span>
+            <span class="pr-16">${tickerText}</span>
+          </div>
+        </div>
+      </div>
+    ` : ''}
   `;
   updateLedClockNow();
+  refreshIcons();
 }
 
 function updateLedClockNow() {
-  const el = document.getElementById('led-digital-clock');
-  if (el) el.textContent = new Date().toLocaleTimeString('ms-MY', { hour12: false });
+  const nowStr = new Date().toLocaleTimeString('ms-MY', { hour12: false });
+  document.querySelectorAll('#led-digital-clock').forEach(el => { el.textContent = nowStr; });
 }
 
 function startLedClock() {
@@ -9033,6 +9757,7 @@ function startLedClock() {
     updateLedClockNow();
     updateHomeCountdownClock();
     tickStageTimers();
+    tickLedAutoRotate();
   }, 1000);
 }
 
@@ -10290,6 +11015,7 @@ const ROLE_META = {
   KETUA_URUSETIA: { label: 'Ketua Urusetia', badge: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
   URUSETIA_VENUE: { label: 'Urusetia Venue', badge: 'bg-sky-100 text-sky-900 border-sky-300' },
   PUBLISITI: { label: 'Unit Publisiti', badge: 'bg-purple-100 text-purple-900 border-purple-300' },
+  OPERATOR_LED: { label: 'Operator LED', badge: 'bg-amber-400 text-[#111318] border-[#111318]' },
   SUPER_ADMIN: { label: 'Super Admin', badge: 'bg-neutral-800 text-white border-neutral-700' }
 };
 
@@ -10359,6 +11085,7 @@ function renderSuperAdmin() {
     ${ui.adminPanelTab === 'users' ? renderAdminUsersAndJuryTab(staffUsers) : ''}
     ${ui.adminPanelTab === 'venues' ? renderAdminVenuesKategoriTab() : ''}
     ${ui.adminPanelTab === 'operasi' ? renderUrusetiaWorkspace() : ''}
+    ${ui.adminPanelTab === 'led' ? renderOperatorLedConsole(true) : ''}
     ${ui.adminPanelTab === 'urusetia' ? renderKetuaUrusetiaWorkspace(true) : ''}
     ${ui.adminPanelTab === 'moderasi' ? renderAdminModerasiAndActionsTab() : ''}
     ${ui.adminPanelTab === 'news' ? renderNews(true) : ''}
@@ -10523,11 +11250,12 @@ function renderAdminUsersAndJuryTab(staffUsers) {
       <div class="perak-tristripe"></div>
       <div class="kalumpang-pattern-dark text-white p-4">
         <div class="text-[10px] font-bold uppercase tracking-widest text-amber-300 mb-2">Pilih Jenis Lantikan / Pendaftaran SSO</div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-          <button type="button" onclick="ui.adminRegTab='juri'; renderCurrentPage();" class="py-2 px-2 rounded-lg text-[11px] font-extrabold transition ${ui.adminRegTab === 'juri' ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">🏆 Panel Juri</button>
-          <button type="button" onclick="ui.adminRegTab='ketua_urusetia'; renderCurrentPage();" class="py-2 px-2 rounded-lg text-[11px] font-extrabold transition ${ui.adminRegTab === 'ketua_urusetia' ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">📋 K. Urusetia</button>
-          <button type="button" onclick="ui.adminRegTab='urusetia'; renderCurrentPage();" class="py-2 px-2 rounded-lg text-[11px] font-extrabold transition ${ui.adminRegTab === 'urusetia' ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">🎙️ U. Venue</button>
-          <button type="button" onclick="ui.adminRegTab='publisiti'; renderCurrentPage();" class="py-2 px-2 rounded-lg text-[11px] font-extrabold transition ${ui.adminRegTab === 'publisiti' ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">📰 Publisiti</button>
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+          <button type="button" onclick="ui.adminRegTab='juri'; renderCurrentPage();" class="py-2 px-1.5 rounded-lg text-[11px] font-extrabold transition ${ui.adminRegTab === 'juri' ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">🏆 Panel Juri</button>
+          <button type="button" onclick="ui.adminRegTab='ketua_urusetia'; renderCurrentPage();" class="py-2 px-1.5 rounded-lg text-[11px] font-extrabold transition ${ui.adminRegTab === 'ketua_urusetia' ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">📋 K. Urusetia</button>
+          <button type="button" onclick="ui.adminRegTab='urusetia'; renderCurrentPage();" class="py-2 px-1.5 rounded-lg text-[11px] font-extrabold transition ${ui.adminRegTab === 'urusetia' ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">🎙️ U. Venue</button>
+          <button type="button" onclick="ui.adminRegTab='publisiti'; renderCurrentPage();" class="py-2 px-1.5 rounded-lg text-[11px] font-extrabold transition ${ui.adminRegTab === 'publisiti' ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">📰 Publisiti</button>
+          <button type="button" onclick="ui.adminRegTab='operator_led'; renderCurrentPage();" class="col-span-2 sm:col-span-1 py-2 px-1.5 rounded-lg text-[11px] font-extrabold transition ${ui.adminRegTab === 'operator_led' ? 'bg-amber-400 text-[#111318]' : 'bg-white/10 text-slate-200 hover:bg-white/20'}">📺 Op. LED</button>
         </div>
       </div>
 
@@ -10625,6 +11353,17 @@ function renderAdminUsersAndJuryTab(staffUsers) {
             </div>
             <button type="submit" class="w-full py-3 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-sm">Daftar Urusetia Venue (Aktifkan SSO)</button>
           </form>
+        ` : ui.adminRegTab === 'operator_led' ? `
+          <form onsubmit="handleAdminRegisterSimple(event, 'OPERATOR_LED')" class="space-y-4">
+            <div>
+              <h3 class="font-heading font-extrabold text-base text-[#111318]">Daftar Operator Skrin LED Dewan Besar</h3>
+              <p class="text-xs text-slate-500">Khusus untuk PC bilik kawalan AV Dewan Besar. Apabila log masuk SSO, akaun ini <strong>hanya nampak Kawalan LED &amp; Banner Majlis sahaja</strong> — selamat daripada akses markah juri, keputusan sulit dan tetapan pentadbir.</p>
+            </div>
+            <input id="reg-nama" required type="text" placeholder="Nama Penuh Operator LED / Juruteknik AV *" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+            <input id="reg-email" required type="email" placeholder="E-mel Google SSO khas LED (@moe-dl.edu.my / @gmail.com) *" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 font-mono-code text-xs" />
+            <input id="reg-org" required type="text" placeholder="Unit Teknikal / PPD / Sekolah *" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs" />
+            <button type="submit" class="w-full py-3 rounded-xl bg-[#111318] hover:bg-neutral-800 text-amber-300 font-extrabold text-sm">📺 Daftar Operator LED (Aktifkan SSO Khas LED)</button>
+          </form>
         ` : `
           <form onsubmit="handleAdminRegisterSimple(event, 'PUBLISITI')" class="space-y-4">
             <div>
@@ -10653,7 +11392,8 @@ function renderAdminUsersAndJuryTab(staffUsers) {
           { id: 'JURI_ALL', label: 'Panel Juri' },
           { id: 'KETUA_URUSETIA', label: 'Ketua Urusetia' },
           { id: 'URUSETIA_VENUE', label: 'Urusetia Venue' },
-          { id: 'PUBLISITI', label: 'Unit Publisiti' }
+          { id: 'PUBLISITI', label: 'Unit Publisiti' },
+          { id: 'OPERATOR_LED', label: '📺 Operator LED' }
         ].map(f => `
           <button onclick="ui.adminUserRoleFilter='${f.id}'; renderCurrentPage();" class="px-3 py-1 rounded-full text-xs font-bold border transition ${ui.adminUserRoleFilter === f.id ? 'bg-[#111318] text-amber-300 border-[#111318]' : 'bg-white text-slate-600 border-slate-300'}">${f.label}</button>
         `).join('')}
