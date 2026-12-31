@@ -481,6 +481,37 @@ h1, h2, h3, h4, .font-heading {
   animation: qrScanSweep 2.2s ease-in-out infinite;
 }
 
+/* --- PAKEJ E: KEBOLEHCAPAIAN WCAG AA (KONTRAS, FOKUS PAPAN KEKUNCI & SASARAN SENTUHAN MOBILE) --- */
+:focus-visible {
+  outline: 2px solid #EAB308;
+  outline-offset: 2px;
+}
+
+/* Tingkatkan kontras text-slate-400 atas latar putih/ivory supaya melepasi WCAG AA (>= 4.5:1) */
+.academic-card .text-slate-400,
+.bg-white .text-slate-400,
+#app-modal-content .text-slate-400 {
+  color: #475569;
+}
+.kalumpang-pattern-dark .text-slate-400,
+.led-fullscreen-overlay .text-slate-400,
+footer .text-slate-400,
+[class*="bg-[#111318]"] .text-slate-400,
+[class*="bg-[#121621]"] .text-slate-400,
+[class*="bg-[#0D1018]"] .text-slate-400 {
+  color: #CBD5E1;
+}
+
+@media (max-width: 767px) {
+  #app-view button:not(.mobile-nav-btn):not([class*="px-2 "]):not([class*="py-0.5"]) {
+    min-height: 40px;
+  }
+  #proto-switcher-bar button,
+  #proto-switcher-bar select {
+    min-height: 36px;
+  }
+}
+
 /* --- Format Cetakan Rasmi A4 (1 Muka Surat · Skrip MC & Slip QR Finalis) --- */
 @media print {
   @page {

@@ -31,8 +31,8 @@
     };
   </script>
 
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Lucide Icons (Versi Dikunci + defer — Pakej E Prestasi & Keselamatan CDN) -->
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
 
   <!-- html2pdf.js untuk Muat Turun PDF Rasmi A4 (Skrip MC) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
@@ -60,15 +60,15 @@
         <select id="sso-role-switcher" onchange="switchSsoProfile(this.value)" class="bg-[#111318] text-amber-300 border border-amber-400/40 rounded-md px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer max-w-[205px] sm:max-w-none">
           <!-- Diisi oleh app.js -->
         </select>
-        <button onclick="openEditionConfigModal()" class="hidden sm:flex px-2.5 py-1 rounded-md bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-semibold transition items-center gap-1">
+        <button onclick="openEditionConfigModal()" aria-label="Ubah Identiti Program" class="hidden sm:flex px-2.5 py-1 rounded-md bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-semibold transition items-center gap-1">
           <i data-lucide="settings" class="w-3.5 h-3.5"></i>
           <span>Identiti</span>
         </button>
-        <button onclick="openSsoModal()" class="px-2 sm:px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white font-medium transition flex items-center gap-1">
+        <button onclick="openSsoModal()" aria-label="Buka Simulasi Log Masuk SSO" class="px-2.5 py-1.5 sm:py-1 rounded-md bg-white/10 hover:bg-white/20 text-white font-medium transition flex items-center gap-1">
           <i data-lucide="shield-check" class="w-3.5 h-3.5 text-amber-300"></i>
           <span class="hidden sm:inline">Simulasi SSO</span>
         </button>
-        <button type="button" onclick="toggleProtoBar(true)" title="Lipat bar prototaip untuk ruang skrin lebih luas" class="px-2 py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white font-bold transition">
+        <button type="button" onclick="toggleProtoBar(true)" aria-label="Lipat bar penukar peranan demo" title="Lipat bar prototaip untuk ruang skrin lebih luas" class="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white font-bold transition">
           ▲
         </button>
       </div>
@@ -222,22 +222,21 @@
   </nav>
 
   <!-- ======================================================================
-       MODAL UNIVERSAL (BOTTOM SHEET DI MOBILE, DIALOG TENGAH DI DESKTOP)
+       MODAL UNIVERSAL (BOTTOM SHEET DI MOBILE, DIALOG TENGAH DI DESKTOP · A11Y WCAG AA)
        ====================================================================== -->
-  <div id="app-modal" class="fixed inset-0 z-[90] hidden items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-sm">
+  <div id="app-modal" role="dialog" aria-modal="true" aria-label="Dialog Sistem Kolokium" class="fixed inset-0 z-[90] hidden items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-sm">
     <div id="app-modal-content" class="bg-white rounded-t-2xl sm:rounded-2xl max-w-2xl w-full max-h-[94vh] sm:max-h-[90vh] overflow-y-auto shadow-2xl border border-[#E5E2DA] overflow-hidden">
       <!-- Diisi oleh app.js -->
     </div>
   </div>
 
   <!-- TOAST NOTIFICATION (Atas-tengah di Mobile, kiri-bawah di Desktop — tiada pertindihan!) -->
-  <div id="toast-box" class="fixed top-3 left-1/2 -translate-x-1/2 md:top-auto md:bottom-5 md:left-5 md:translate-x-0 z-[100] flex flex-col gap-2 pointer-events-none w-[calc(100vw-1.5rem)] max-w-sm items-center md:items-start"></div>
+  <div id="toast-box" role="status" aria-live="polite" class="fixed top-3 left-1/2 -translate-x-1/2 md:top-auto md:bottom-5 md:left-5 md:translate-x-0 z-[100] flex flex-col gap-2 pointer-events-none w-[calc(100vw-1.5rem)] max-w-sm items-center md:items-start"></div>
 
   <!-- DOKUMEN CETAKAN RASMI SKRIP MC (HANYA KELIHATAN SEMASA CETAK A4) -->
   <div id="print-mc-sheet" class="hidden"></div>
 
-  <!-- SKRIP DATA DIREKTORI KPM SATU MALAYSIA, SIMULASI & APLIKASI -->
-  <script src="kpm_directory.js"></script>
+  <!-- SKRIP SIMULASI & APLIKASI (kpm_directory.js 561 KB dimuat secara lazy on-demand untuk LCP pantas!) -->
   <script src="data.js"></script>
   <script src="app.js"></script>
 </body>

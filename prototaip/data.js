@@ -152,6 +152,7 @@ const INITIAL_STATE = {
     min_juri: 2,
     maks_ahli: 5,
     status_pendaftaran: 'BUKA',
+    mod_kelulusan_daftar: 'MENUNGGU', // 'MENUNGGU' (disyorkan: perlu semakan Ketua Urusetia) | 'AUTO_LULUS'
     tarikh_tutup_daftar: '31 Julai 2027',
     tarikh_tutup_iso: '2027-07-31T23:59',
     tarikh_mula_iso: '2027-08-12T08:30',
@@ -467,11 +468,38 @@ const INITIAL_STATE = {
     }
   ],
 
+  // Pangkalan Pengetahuan FAQ ChatBot (Boleh Disunting Super Admin Mengikut Kertas Konsep Tahunan)
+  chatbotFaq: [
+    {
+      faq_id: 'FAQ-01',
+      kata_kunci: 'sijil, e-sijil, esijil, kehadiran, muat turun sijil',
+      soalan: 'Bagaimana cara mendapatkan e-Sijil Kehadiran atau Penyertaan?',
+      jawapan: 'Pengunjung awam boleh memuat turun **e-Sijil Kehadiran (PDF A4)** di menu **Pendaftaran → Tab 🎓 e-Sijil Kehadiran** menggunakan **E-mel + Kod Resit Kehadiran**. Peserta berdaftar dan Panel Juri/Urusetia pula boleh memuat turun e-Sijil rasmi terus daripada portal SSO masing-masing.',
+      rujukan: 'Kertas Konsep · Seksyen 8 (e-Sijil)'
+    },
+    {
+      faq_id: 'FAQ-02',
+      kata_kunci: 'masa, tempoh, minit, pembentangan, soal jawab, q&a',
+      soalan: 'Berapa lama masa pembentangan dan sesi soal jawab (Q&A)?',
+      jawapan: 'Setiap pasukan diberikan **10 minit untuk pembentangan** diikuti **5 minit sesi soal jawab (Q&A)** bersama Panel Juri. Urusetia Venue memaparkan **Pemasa Pentas secara langsung** pada skrin dewan dan Live Dashboard.',
+      rujukan: 'Kertas Konsep · Seksyen 5 (Format Pembentangan)'
+    },
+    {
+      faq_id: 'FAQ-03',
+      kata_kunci: 'pakaian, etika, baju, korporat, rasmi, hadir',
+      soalan: 'Apakah kod pakaian rasmi bagi pembentang dan finalis?',
+      jawapan: 'Semua pembentang, finalis dan pegawai hendaklah berpakaian **rasmi korporat / batik rasmi KPM / pakaian pejabat kemas** serta mendaftar diri di kaunter Urusetia Venue sekurang-kurangnya **30 minit sebelum sesi bermula** dengan membawa **Slip QR Finalis**.',
+      rujukan: 'Kertas Konsep · Seksyen 7 (Etika & Kehadiran)'
+    }
+  ],
+
   // Banner Rasmi Majlis untuk Mod LED Dewan Besar (Boleh Muat Naik Gambar Sendiri oleh Operator LED / Super Admin)
   ledActiveBannerId: 'BNR-01',
   ledBanners: [
     {
       id: 'BNR-01',
+      is_template: true,
+      template_theme: 'dark',
       tajuk: 'Backdrop Rasmi Majlis Perasmian & Selamat Datang',
       kategori: 'Perasmian',
       gambar_url: makeLedBannerSvg(
@@ -486,6 +514,8 @@ const INITIAL_STATE = {
     },
     {
       id: 'BNR-02',
+      is_template: true,
+      template_theme: 'gold',
       tajuk: 'Slaid Rehat, Minum Pagi & Penyelarasan Penjurian',
       kategori: 'Rehat',
       gambar_url: makeLedBannerSvg(
